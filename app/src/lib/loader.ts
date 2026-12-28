@@ -10,7 +10,10 @@ import {
 import { getRepoPaths } from "./paths";
 import { getQuotesForTickers } from "./quotes";
 import {
+  ACCOUNT_STATEMENT_SCHEDULES,
   AssetClass,
+  BalancesFileMeta,
+  BankBalanceRow,
   CashflowCategory,
   CashflowRow,
   CashflowStatus,
@@ -22,6 +25,7 @@ import {
   DashboardPayload,
   formatAccountLabel,
   InsightNote,
+  LatestBankBalanceMeta,
   PositionRow,
   PositionsFileMeta,
   PriceSource,
@@ -172,8 +176,42 @@ function loadInsights(insightsDir: string): InsightNote[] {
   });
 }
 
+function formatLocalDateIso(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+export function getExpectedStatementIssueWindow(
+  accountId: string,
+  statementMonth: string
+): { expectedIssueDate: string; latestExpectedIssueDate: string } | null {
+  const schedule = ACCOUNT_STATEMENT_SCHEDULES[accountId];
+  if (!schedule) return null;
+
+  const match = /^(\d{4})-(\d{2})$/.exec(statementMonth);
+  if (!match) return null;
+
+  const year = Number(match[1]);
+  const monthIndex = Number(match[2]) - 1; // 0-based
+  const issueMonthIndex = monthIndex + schedule.issueMonthOffset;
+
+  const expected = new Date(year, issueMonthIndex, schedule.typicalDayEnd);
+  const latest = new Date(
+    year,
+    issueMonthIndex,
+    schedule.typicalDayEnd + schedule.weekendBufferDays
+  );
+
+  return {
+    expectedIssueDate: formatLocalDateIso(expected),
+    latestExpectedIssueDate: formatLocalDateIso(latest),
+  };
+}
+
 export async function loadDashboardData(
-  options: { forceRefreshQuotes?: boolean } = {}
+  options: { forceRefreshQuotes?: boolean; referenceDate?: Date } = {}
 ): Promise<DashboardPayload> {
   const paths = getRepoPaths();
 
@@ -332,6 +370,83 @@ export async function loadDashboardData(
           acctRawMap.get(m)!.add(rf);
         }
       }
+    }
+  }
+
+  // =========================================================================
+  // 1b. Load Bank Account Ending Balance Snapshots (data/balances/*.csv)
+  // =========================================================================
+  const balanceFileNames = listFilesSorted(paths.balancesDir, ".csv");
+  const balancesFilesMeta: BalancesFileMeta[] = [];
+  const balanceByKey = new Map<string, Omit<BankBalanceRow, "id">>();
+
+  for (const fileName of balanceFileNames) {
+    const fullPath = path.join(paths.balancesDir, fileName);
+    const rawText = fs.readFileSync(fullPath, "utf-8");
+    const { rows } = parseCsv(rawText);
+    const parts = fileName.replace(/\.csv$/i, "").split("__");
+    const fnAcct = parts[0] ?? "";
+    const dateSpan = (parts[2] ?? "").replace("_to_", " → ");
+
+    let latestStmt: string | null = null;
+    for (const r of rows) {
+      const accountId = (r.account_id || fnAcct).trim();
+      const statementDate = (r.statement_date || "").trim();
+      if (!accountId || !statementDate) continue;
+      if (!latestStmt || statementDate > latestStmt) latestStmt = statementDate;
+
+      const checkingBalance = parseOptionalNumber(r.checking_balance);
+      const savingsBalance = parseOptionalNumber(r.savings_balance);
+      const endingBalance = parseOptionalNumber(r.ending_balance) ?? 0;
+      const currency = (r.currency || "USD").trim().toUpperCase();
+      const notes = (r.notes || "").trim();
+
+      balanceByKey.set(`${accountId}|${statementDate}`, {
+        sourceFile: fileName,
+        accountId,
+        statementDate,
+        statementMonth: statementDate.slice(0, 7),
+        checkingBalance: checkingBalance !== null ? round2(checkingBalance) : null,
+        savingsBalance: savingsBalance !== null ? round2(savingsBalance) : null,
+        endingBalance: round2(endingBalance),
+        currency,
+        notes,
+      });
+    }
+
+    balancesFilesMeta.push({
+      fileName,
+      accountId: fnAcct,
+      dateSpan: dateSpan || latestStmt || "—",
+      rowCount: rows.length,
+      latestStatementDate: latestStmt,
+    });
+  }
+
+  const balances: BankBalanceRow[] = Array.from(balanceByKey.values())
+    .sort((a, b) => {
+      if (a.statementDate !== b.statementDate) {
+        return a.statementDate.localeCompare(b.statementDate);
+      }
+      return a.accountId.localeCompare(b.accountId);
+    })
+    .map((item, idx) => ({
+      id: `bal-${idx + 1}`,
+      ...item,
+    }));
+
+  const latestBalanceByAccount: Record<string, LatestBankBalanceMeta> = {};
+  for (const b of balances) {
+    const prev = latestBalanceByAccount[b.accountId];
+    if (!prev || b.statementDate >= prev.statementDate) {
+      latestBalanceByAccount[b.accountId] = {
+        accountId: b.accountId,
+        accountLabel: formatAccountLabel(b.accountId),
+        statementDate: b.statementDate,
+        checkingBalance: b.checkingBalance,
+        savingsBalance: b.savingsBalance,
+        endingBalance: b.endingBalance,
+      };
     }
   }
 
@@ -616,6 +731,9 @@ export async function loadDashboardData(
   let totalEmptyConfirmed = 0;
   let totalUnconverted = 0;
   let totalMissing = 0;
+  let totalNotYetIssued = 0;
+
+  const todayIso = formatLocalDateIso(options.referenceDate ?? new Date());
 
   const accountRows: CoverageAccountRow[] = orderedAccounts.map((accountId) => {
     const okMap = okMonthsByAcct.get(accountId);
@@ -640,6 +758,7 @@ export async function loadDashboardData(
     let emptyCount = 0;
     let unconvertedCount = 0;
     let missingCount = 0;
+    let notYetIssuedCount = 0;
     let totalRowsForAcct = 0;
 
     const cells: Record<string, CoverageCell> = {};
@@ -653,6 +772,8 @@ export async function loadDashboardData(
       let txCount = 0;
       let statementDates: string[] = [];
       let sourceFiles: string[] = [];
+      let expectedIssueDate: string | undefined;
+      let latestExpectedIssueDate: string | undefined;
 
       if (okInfo && okInfo.txCount > 0) {
         status = "OK";
@@ -672,9 +793,20 @@ export async function loadDashboardData(
         unconvertedCount++;
         totalUnconverted++;
       } else if (firstMonth && m >= firstMonth) {
-        status = "MISSING";
-        missingCount++;
-        totalMissing++;
+        const issueWindow = getExpectedStatementIssueWindow(accountId, m);
+        if (issueWindow) {
+          expectedIssueDate = issueWindow.expectedIssueDate;
+          latestExpectedIssueDate = issueWindow.latestExpectedIssueDate;
+        }
+        if (issueWindow && todayIso <= issueWindow.latestExpectedIssueDate) {
+          status = "NOT_YET_ISSUED";
+          notYetIssuedCount++;
+          totalNotYetIssued++;
+        } else {
+          status = "MISSING";
+          missingCount++;
+          totalMissing++;
+        }
       } else {
         status = "INACTIVE";
       }
@@ -686,6 +818,8 @@ export async function loadDashboardData(
         statementDates,
         sourceFiles,
         rawFiles: rawFiles ? Array.from(rawFiles).sort() : [],
+        expectedIssueDate,
+        latestExpectedIssueDate,
       };
     }
 
@@ -700,6 +834,7 @@ export async function loadDashboardData(
       emptyCount,
       unconvertedCount,
       missingCount,
+      notYetIssuedCount,
     };
   });
 
@@ -712,8 +847,12 @@ export async function loadDashboardData(
     totalEmptyConfirmed,
     totalUnconverted,
     totalMissing,
+    totalNotYetIssued,
     cashflowFilesCount: cashflowFiles.length,
     cashflowRowsCount: cashflowRows.length,
+    balancesFiles: balancesFilesMeta,
+    balancesRowsCount: balances.length,
+    latestBalanceByAccount,
     tradesFiles: tradesFilesMeta,
     tradesRowsCount: trades.length,
     positionsFiles: positionsFilesMeta,
@@ -730,6 +869,7 @@ export async function loadDashboardData(
     generatedAt: new Date().toISOString(),
     coverage,
     cashflow: cashflowRows,
+    balances,
     trades,
     positions,
     quoteStatus: quoteResult.status,

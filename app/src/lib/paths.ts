@@ -5,6 +5,7 @@ export interface RepoPaths {
   repoRoot: string;
   dataDir: string;
   cashflowDir: string;
+  balancesDir: string;
   tradesDir: string;
   positionsDir: string;
   rawDir: string;
@@ -43,6 +44,7 @@ export function getRepoPaths(): RepoPaths {
     repoRoot,
     dataDir,
     cashflowDir: path.join(dataDir, "cashflow"),
+    balancesDir: path.join(dataDir, "balances"),
     tradesDir: path.join(dataDir, "investments", "trades"),
     positionsDir: path.join(dataDir, "investments", "positions"),
     rawDir: path.join(repoRoot, "raw"),

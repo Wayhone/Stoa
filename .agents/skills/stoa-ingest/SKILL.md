@@ -26,7 +26,7 @@ file renaming.
 1. Read `docs/DATA_CONVENTIONS.md` and `schemas/README.md` to confirm account IDs,
    naming rules, and CSV constraints.
 2. Scan all subdirectories under `raw/<account_id>/` and compare against existing
-   files in `data/cashflow/`, `data/investments/trades/`, and
+   files in `data/cashflow/`, `data/balances/`, `data/investments/trades/`, and
    `data/investments/positions/`.
 3. Identify every **unconverted** statement (month/date span not yet covered in
    `data/`). Do **not** overwrite already-converted months unless the user
@@ -37,6 +37,7 @@ file renaming.
 ### 2. Read Schemas & Recent Account Conventions
 1. Read the target schema and prompt rules:
    - Banking / Credit Cards: `schemas/cashflow.md` & `schemas/prompts/cashflow_prompt.md`
+   - Bank Ending Balances (for deposit accounts such as `chase_checking_savings`): `schemas/balances.md` & `schemas/prompts/balances_prompt.md`
    - Brokerage Activity: `schemas/trades.md` & `schemas/prompts/trades_prompt.md`
    - Positions Snapshot: `schemas/positions.md` & `schemas/prompts/positions_prompt.md`
 2. Optionally inspect the last 20–30 lines of the most recent existing CSV for
@@ -70,6 +71,7 @@ file renaming.
 3. Write each output using the append-only naming convention from
    `docs/DATA_CONVENTIONS.md`:
    - Cashflow single month: `data/cashflow/<account_id>__cashflow__<YYYY-MM>.csv`
+   - Bank balance snapshot (when converting a bank Checking/Savings statement): `data/balances/<account_id>__balances__<YYYY-MM>.csv`
    - Trades interval: `data/investments/trades/<account_id>__trades__<YYYY-MM-DD>_to_<YYYY-MM-DD>.csv`
    - Positions snapshot: `data/investments/positions/<account_id>__positions__<YYYY-MM-DD>.csv`
 

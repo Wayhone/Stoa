@@ -64,6 +64,45 @@ export function formatTimestampShort(iso: string | null | undefined): string {
   )}:${pad(d.getMinutes())}`;
 }
 
+export const PRIVACY_MONEY_MASK = "$••••";
+export const PRIVACY_QTY_MASK = "••••";
+
+export function formatMoney(
+  value: number | null | undefined,
+  privacyHidden: boolean,
+  options: { showPlus?: boolean; compact?: boolean } = {}
+): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) {
+    return "—";
+  }
+  if (privacyHidden) {
+    return PRIVACY_MONEY_MASK;
+  }
+  return formatCurrency(value, options);
+}
+
+export function formatShares(
+  value: number | null | undefined,
+  privacyHidden: boolean
+): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) {
+    return "—";
+  }
+  if (privacyHidden) {
+    return PRIVACY_QTY_MASK;
+  }
+  return formatQuantity(value);
+}
+
+export function formatMonthsCoverage(
+  months: number | null | undefined
+): string {
+  if (months === null || months === undefined || !Number.isFinite(months)) {
+    return "—";
+  }
+  return `${months.toFixed(1)} 个月`;
+}
+
 export function priceSourceLabel(source: PriceSource): string {
   switch (source) {
     case "live":
@@ -71,9 +110,9 @@ export function priceSourceLabel(source: PriceSource): string {
     case "cache":
       return "本地缓存";
     case "snapshot":
-      return "CSV快照";
+      return "快照估值";
     case "cost_fallback":
-      return "成本兜底";
+      return "成本估值";
     case "cash":
       return "账户现金";
   }

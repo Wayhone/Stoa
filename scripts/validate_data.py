@@ -123,6 +123,16 @@ POSITIONS_COLS = [
 POSITIONS_ASSET_CLASSES = {"etf", "stock", "cash"}
 POSITIONS_VESTING_STATUSES = {"vested", "unvested"}
 
+BALANCES_COLS = [
+    "account_id",
+    "statement_date",
+    "checking_balance",
+    "savings_balance",
+    "ending_balance",
+    "currency",
+    "notes",
+]
+
 
 def parse_decimal(val: str) -> Decimal | None:
     if val == "":
@@ -329,10 +339,55 @@ def validate_positions(path: str) -> tuple[int, list[str]]:
     return row_count, errs
 
 
+def validate_balances(path: str) -> tuple[int, list[str]]:
+    errs = check_file_encoding_and_eol(path)
+    expected_acct = filename_account_id(path)
+    with open(path, "r", encoding="utf-8", newline="") as f:
+        reader = csv.reader(f)
+        header = next(reader, None)
+        if header != BALANCES_COLS:
+            errs.append(f"header mismatch: got {header}, expected {BALANCES_COLS}")
+            return 0, errs
+        row_count = 0
+        for idx, row in enumerate(reader, start=2):
+            row_count += 1
+            if len(row) != len(BALANCES_COLS):
+                errs.append(f"line {idx}: expected {len(BALANCES_COLS)} cols, got {len(row)}")
+                continue
+            r = dict(zip(BALANCES_COLS, row))
+            if r["account_id"] != expected_acct or not ACCOUNT_RE.match(r["account_id"]):
+                errs.append(f"line {idx}: invalid account_id={r['account_id']!r} (expected {expected_acct!r})")
+            if not DATE_RE.match(r["statement_date"]):
+                errs.append(f"line {idx}: invalid statement_date={r['statement_date']!r}")
+            if not CURRENCY_RE.match(r["currency"]):
+                errs.append(f"line {idx}: invalid currency={r['currency']!r}")
+            try:
+                chk = parse_decimal(r["checking_balance"])
+                sav = parse_decimal(r["savings_balance"])
+                end_bal = parse_decimal(r["ending_balance"])
+            except ValueError as e:
+                errs.append(f"line {idx}: {e}")
+                continue
+            if chk is not None and chk < 0:
+                errs.append(f"line {idx}: checking_balance must be non-negative, got {chk}")
+            if sav is not None and sav < 0:
+                errs.append(f"line {idx}: savings_balance must be non-negative, got {sav}")
+            if end_bal is None or end_bal < 0:
+                errs.append(f"line {idx}: ending_balance required and non-negative, got {end_bal!r}")
+            elif chk is not None or sav is not None:
+                expected_sum = (chk or Decimal("0")) + (sav or Decimal("0"))
+                if expected_sum != end_bal:
+                    errs.append(
+                        f"line {idx}: checking_balance + savings_balance ({expected_sum}) != ending_balance ({end_bal})"
+                    )
+    return row_count, errs
+
+
 def main() -> int:
     root = sys.argv[1] if len(sys.argv) > 1 else "data"
     checks = [
         ("cashflow", sorted(glob.glob(os.path.join(root, "cashflow", "*.csv"))), validate_cashflow),
+        ("balances", sorted(glob.glob(os.path.join(root, "balances", "*.csv"))), validate_balances),
         ("trades", sorted(glob.glob(os.path.join(root, "investments", "trades", "*.csv"))), validate_trades),
         ("positions", sorted(glob.glob(os.path.join(root, "investments", "positions", "*.csv"))), validate_positions),
     ]

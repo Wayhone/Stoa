@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import {
   computeCashflowAnalytics,
+  computeLiquidAssetsAnalytics,
   computePortfolioAnalytics,
 } from "./analytics";
 import { fromCents, round2, toCents } from "./csv";
@@ -210,13 +211,33 @@ export function buildStructuredExportJson(payload: DashboardPayload) {
     cfAllNet.needsReview.rows
   );
   const tradesByTicker = buildTradesByTickerRollup(payload);
+  const liquidAssets = computeLiquidAssetsAnalytics({
+    balances: payload.balances,
+    positions: payload.positions,
+    trades: payload.trades,
+    cashflow: payload.cashflow,
+  });
 
   return {
-    schemaVersion: "stoa.export.v1",
+    schemaVersion: "stoa.export.v1.2",
     generatedAt: new Date().toISOString(),
     privacyPolicy: {
       redacted: true,
       note: "Raw merchant descriptions and personal P2P counterparty names are omitted by default.",
+    },
+    liquidAssetsSummary: {
+      liquidAssetsTotal: liquidAssets.liquidAssetsTotal,
+      safetyCushionBankTotal: liquidAssets.safetyCushionTotal,
+      checkingTotal: liquidAssets.checkingTotal,
+      savingsTotal: liquidAssets.savingsTotal,
+      latestBankStatementDate: liquidAssets.latestBankStatementDate,
+      safetyCushionDeltaVsPrevMonth: liquidAssets.safetyCushionDelta,
+      avgMonthlyDailyBaselineNetSpend: liquidAssets.avgMonthlyDailyBaselineSpend,
+      safetyCushionCoverageMonths: liquidAssets.safetyCushionCoverageMonths,
+      vestedPortfolioTotal: liquidAssets.vestedPortfolioTotal,
+      unvestedEquityExcludedFromLiquid: liquidAssets.unvestedEquityTotal,
+      allocationSegments: liquidAssets.segments,
+      monthlyBankSafetyCushionSeries: liquidAssets.monthlyBalanceSeries,
     },
     dataCoverage: {
       statementMonthRange: {
@@ -226,6 +247,8 @@ export function buildStructuredExportJson(payload: DashboardPayload) {
       summaryCounts: {
         cashflowFiles: payload.coverage.cashflowFilesCount,
         cashflowRows: payload.coverage.cashflowRowsCount,
+        balancesFiles: payload.coverage.balancesFiles.length,
+        balancesRows: payload.coverage.balancesRowsCount,
         tradesFiles: payload.coverage.tradesFiles.length,
         tradesRows: payload.coverage.tradesRowsCount,
         positionsFiles: payload.coverage.positionsFiles.length,
@@ -234,6 +257,7 @@ export function buildStructuredExportJson(payload: DashboardPayload) {
         emptyConfirmedCells: payload.coverage.totalEmptyConfirmed,
         unconvertedCells: payload.coverage.totalUnconverted,
         missingCells: payload.coverage.totalMissing,
+        notYetIssuedCells: payload.coverage.totalNotYetIssued,
       },
       accountMatrix: payload.coverage.accounts.map((acct) => ({
         accountId: acct.accountId,
@@ -417,7 +441,41 @@ export function buildStructuredExportMarkdown(payload: DashboardPayload): string
     `- **隐私脱敏声明**：已隐藏原始商户流水明细与待确认个人转账（Zelle/汇款）交易对手姓名，仅输出确定性汇总指标与策略笔记原文。`
   );
   lines.push(
-    `- **加载数据规模**：现金流 \`${data.dataCoverage.summaryCounts.cashflowRows}\` 条（\`${data.dataCoverage.summaryCounts.cashflowFiles}\` 个文件） · 券商交易 \`${data.dataCoverage.summaryCounts.tradesRows}\` 条 · 最新持仓快照 \`${data.dataCoverage.summaryCounts.latestPositionsRows}\` 行`
+    `- **加载数据规模**：现金流 \`${data.dataCoverage.summaryCounts.cashflowRows}\` 条（\`${data.dataCoverage.summaryCounts.cashflowFiles}\` 个文件） · 银行余额快照 \`${data.dataCoverage.summaryCounts.balancesRows}\` 期 · 券商交易 \`${data.dataCoverage.summaryCounts.tradesRows}\` 条 · 最新持仓快照 \`${data.dataCoverage.summaryCounts.latestPositionsRows}\` 行`
+  );
+  lines.push("");
+
+  // 0. Liquid Assets & Safety Cushion Overview
+  const liq = data.liquidAssetsSummary;
+  lines.push("## 0. 流动总资产与安全垫概览（Liquid Assets & Safety Cushion）");
+  lines.push("");
+  lines.push(
+    `- **流动总资产（银行安全垫 + 已归属投资组合）**：**${fmtUsd(liq.liquidAssetsTotal)}**（未归属股权 ${fmtUsd(
+      liq.unvestedEquityExcludedFromLiquid
+    )} 与 401(k)/HSA 退休账户不计入流动资产）`
+  );
+  lines.push(
+    `- **安全垫（银行活期 + 储蓄期末余额，截至 \`${liq.latestBankStatementDate ?? "—"}\`）**：**${fmtUsd(
+      liq.safetyCushionBankTotal
+    )}**（Checking ${fmtUsd(liq.checkingTotal)} + Savings ${fmtUsd(liq.savingsTotal)}${
+      liq.safetyCushionDeltaVsPrevMonth !== null
+        ? `，较上期 ${liq.safetyCushionDeltaVsPrevMonth >= 0 ? "+" : ""}${fmtUsd(
+            liq.safetyCushionDeltaVsPrevMonth
+          )}`
+        : ""
+    }）`
+  );
+  lines.push(
+    `- **安全垫可覆盖月数**：**${
+      liq.safetyCushionCoverageMonths !== null
+        ? `${liq.safetyCushionCoverageMonths.toFixed(1)} 个月`
+        : "—"
+    }**（按完整月度日常基线月均净支出 ${fmtUsd(liq.avgMonthlyDailyBaselineNetSpend)} 测算）`
+  );
+  lines.push(
+    `- **流动资产结构**：${liq.allocationSegments
+      .map((s) => `${s.label} ${fmtUsd(s.amount)} (${fmtPct(s.weightPct)})`)
+      .join(" · ")}`
   );
   lines.push("");
 
@@ -430,9 +488,11 @@ export function buildStructuredExportMarkdown(payload: DashboardPayload): string
     lines.push(`|---|${months.map(() => ":---:").join("|")}|---|`);
     for (const acct of payload.coverage.accounts) {
       const cells = months.map((m) => {
-        const st = acct.cells[m]?.status ?? "INACTIVE";
+        const cell = acct.cells[m];
+        const st = cell?.status ?? "INACTIVE";
         if (st === "OK") return "OK";
         if (st === "EMPTY_CONFIRMED") return "EMPTY";
+        if (st === "NOT_YET_ISSUED") return "NOT_YET_ISSUED";
         if (st === "UNCONVERTED") return "**UNCONVERTED**";
         if (st === "MISSING") return "**MISSING**";
         return "—";
@@ -443,9 +503,13 @@ export function buildStructuredExportMarkdown(payload: DashboardPayload): string
       ]
         .filter(Boolean)
         .join(", ");
+      const completeLabel =
+        acct.notYetIssuedCount > 0
+          ? `完整 (${acct.okCount + acct.emptyCount} 期, ${acct.notYetIssuedCount} 期未出账)`
+          : `完整 (${acct.okCount + acct.emptyCount} 期)`;
       lines.push(
         `| ${acct.accountLabel} (\`${acct.accountId}\`) | ${cells.join(" | ")} | ${
-          issues || `完整 (${acct.okCount + acct.emptyCount} 期)`
+          issues || completeLabel
         } |`
       );
     }

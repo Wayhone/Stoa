@@ -1,6 +1,6 @@
 # Stoa 标准 CSV Schema 与外部 LLM 转换规范
 
-本目录定义 Stoa 的三类核心标准 CSV Schema 及配套的外部 LLM 账单转换 Prompt 模板。
+本目录定义 Stoa 的四类核心标准 CSV Schema 及配套的外部 LLM 账单转换 Prompt 模板。
 
 > **隐私边界**：本目录纳入 Git 版本控制，**严禁包含任何个人真实财务数据、真实商户流水或账户余额**。文档中的示例行均为脱敏虚构数据。
 
@@ -12,17 +12,19 @@
 schemas/
 ├── README.md                  # 本总览与通用 CSV 格式约束
 ├── cashflow.md                # 现金流流水 Schema（信用卡 + Checking/Savings）
+├── balances.md                # 银行账户期末余额快照 Schema（安全垫 / Checking + Savings）
 ├── trades.md                  # 券商活动流水 Schema（买卖 / 定投 / 分红 / 预扣税）
 ├── positions.md               # 分账户持仓快照 Schema
 └── prompts/
     ├── cashflow_prompt.md     # 银行/信用卡账单 PDF -> 标准 cashflow CSV Prompt
+    ├── balances_prompt.md     # 银行月结单 PDF -> 标准 balances CSV Prompt
     ├── trades_prompt.md       # 券商交易记录 CSV/PDF -> 标准 trades CSV Prompt
     └── positions_prompt.md    # 券商/股权持仓截图或导出 -> 标准 positions CSV Prompt
 ```
 
 ---
 
-## 通用 CSV 格式约束（三类文件共用）
+## 通用 CSV 格式约束（四类文件共用）
 
 1. **编码与换行符**：
    - 必须使用 **UTF-8（无 BOM）** 编码。

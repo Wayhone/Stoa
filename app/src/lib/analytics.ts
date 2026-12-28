@@ -1,6 +1,7 @@
 import { expandMonthRange, fromCents, round2, toCents } from "./csv";
 import {
   AssetClass,
+  BankBalanceRow,
   BaselineMode,
   CashflowCategory,
   CashflowRow,
@@ -436,6 +437,7 @@ export interface AggregatedHolding {
   quoteUpdatedAt: string | null;
   notesSummary: string;
   rawRowCount: number;
+  lots: PositionRow[];
 }
 
 export interface AccountAllocationItem {
@@ -676,6 +678,7 @@ export function computePortfolioAnalytics(
               .filter(Boolean)
               .join(" · ") || `${accountLabels.join(" / ")} 现金`,
           rawRowCount: rows.length,
+          lots: rows,
         };
       }
 
@@ -731,6 +734,7 @@ export function computePortfolioAnalytics(
         quoteUpdatedAt: first.quoteUpdatedAt,
         notesSummary,
         rawRowCount: rows.length,
+        lots: rows,
       };
     }
   );
@@ -780,5 +784,222 @@ export function computePortfolioAnalytics(
     accountAllocations,
     holdings,
     tradesSummary: computeTradesSummary(allTrades, scope),
+  };
+}
+
+// ===========================================================================
+// Liquid Assets & Safety Cushion Analytics (Overview Layout B)
+// ===========================================================================
+
+export interface MonthlySafetyCushionPoint {
+  month: string;
+  statementDate: string;
+  checkingBalance: number;
+  savingsBalance: number;
+  totalBalance: number;
+}
+
+export interface LiquidAllocationSegment {
+  id: "safety_cushion" | "etf" | "stock" | "brokerage_cash";
+  label: string;
+  sublabel: string;
+  amount: number;
+  weightPct: number;
+}
+
+export interface LiquidAssetsAnalytics {
+  hasBankBalances: boolean;
+  safetyCushionTotal: number;
+  checkingTotal: number;
+  savingsTotal: number;
+  latestBankStatementDate: string | null;
+  previousSafetyCushionTotal: number | null;
+  safetyCushionDelta: number | null;
+  avgMonthlyDailyBaselineSpend: number;
+  baselineFullMonthsCount: number;
+  safetyCushionCoverageMonths: number | null;
+  vestedPortfolioTotal: number;
+  vestedEquityTotal: number;
+  vestedBrokerageCashTotal: number;
+  unvestedEquityTotal: number;
+  liquidAssetsTotal: number;
+  safetyCushionWeightPct: number;
+  vestedPortfolioWeightPct: number;
+  segments: LiquidAllocationSegment[];
+  monthlyBalanceSeries: MonthlySafetyCushionPoint[];
+}
+
+export function computeLiquidAssetsAnalytics(params: {
+  balances: BankBalanceRow[];
+  positions: PositionRow[];
+  trades: TradeRow[];
+  cashflow: CashflowRow[];
+}): LiquidAssetsAnalytics {
+  const { balances, positions, trades, cashflow } = params;
+
+  // Latest bank balance per account
+  const latestByAcct = new Map<string, BankBalanceRow>();
+  for (const b of balances) {
+    const prev = latestByAcct.get(b.accountId);
+    if (!prev || b.statementDate >= prev.statementDate) {
+      latestByAcct.set(b.accountId, b);
+    }
+  }
+
+  let safetyCushionCents = 0;
+  let checkingCents = 0;
+  let savingsCents = 0;
+  let latestBankStatementDate: string | null = null;
+
+  for (const b of latestByAcct.values()) {
+    safetyCushionCents += toCents(b.endingBalance);
+    if (b.checkingBalance !== null) checkingCents += toCents(b.checkingBalance);
+    if (b.savingsBalance !== null) savingsCents += toCents(b.savingsBalance);
+    if (!latestBankStatementDate || b.statementDate > latestBankStatementDate) {
+      latestBankStatementDate = b.statementDate;
+    }
+  }
+
+  // Monthly aggregated bank balance series (by statementMonth)
+  const monthBalMap = new Map<
+    string,
+    {
+      statementDate: string;
+      byAccount: Map<string, BankBalanceRow>;
+    }
+  >();
+
+  for (const b of balances) {
+    const m = b.statementMonth;
+    if (!monthBalMap.has(m)) {
+      monthBalMap.set(m, {
+        statementDate: b.statementDate,
+        byAccount: new Map(),
+      });
+    }
+    const entry = monthBalMap.get(m)!;
+    if (b.statementDate > entry.statementDate) {
+      entry.statementDate = b.statementDate;
+    }
+    const prevRow = entry.byAccount.get(b.accountId);
+    if (!prevRow || b.statementDate >= prevRow.statementDate) {
+      entry.byAccount.set(b.accountId, b);
+    }
+  }
+
+  const monthlyBalanceSeries: MonthlySafetyCushionPoint[] = Array.from(
+    monthBalMap.entries()
+  )
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([month, info]) => {
+      let chk = 0;
+      let sav = 0;
+      let tot = 0;
+      for (const r of info.byAccount.values()) {
+        chk += toCents(r.checkingBalance ?? 0);
+        sav += toCents(r.savingsBalance ?? 0);
+        tot += toCents(r.endingBalance);
+      }
+      return {
+        month,
+        statementDate: info.statementDate,
+        checkingBalance: fromCents(chk),
+        savingsBalance: fromCents(sav),
+        totalBalance: fromCents(tot),
+      };
+    });
+
+  const previousPoint =
+    monthlyBalanceSeries.length >= 2
+      ? monthlyBalanceSeries[monthlyBalanceSeries.length - 2]
+      : null;
+
+  // Daily baseline monthly average net expenditure (excluding outliers)
+  const baselineCf = computeCashflowAnalytics(cashflow, {
+    baselineMode: "exclude_outlier",
+    offsetMode: "net",
+  });
+  const avgBaseline = baselineCf.avgMonthlySpendFullMonths;
+  const safetyCushionTotal = fromCents(safetyCushionCents);
+  const safetyCushionCoverageMonths =
+    balances.length > 0 && avgBaseline > 0
+      ? round2(safetyCushionTotal / avgBaseline)
+      : null;
+
+  // Vested vs All portfolio
+  const vestedPortfolio = computePortfolioAnalytics(positions, trades, "vested");
+  const allPortfolio = computePortfolioAnalytics(positions, trades, "all");
+
+  const vestedCents = toCents(vestedPortfolio.totalMarketValue);
+  const liquidCents = safetyCushionCents + vestedCents;
+  const unvestedCents = Math.max(
+    0,
+    toCents(allPortfolio.totalMarketValue) - vestedCents
+  );
+
+  const etfCents = toCents(vestedPortfolio.etfMarketValue);
+  const stockCents = toCents(vestedPortfolio.stockMarketValue);
+  const brokCashCents = toCents(vestedPortfolio.cashMarketValue);
+
+  const pct = (partCents: number) =>
+    liquidCents > 0 ? round2((partCents / liquidCents) * 100) : 0;
+
+  const segments: LiquidAllocationSegment[] = [
+    {
+      id: "safety_cushion",
+      label: "安全垫",
+      sublabel: "银行 Checking + Savings",
+      amount: safetyCushionTotal,
+      weightPct: pct(safetyCushionCents),
+    },
+    {
+      id: "etf",
+      label: "指数基金",
+      sublabel: "已归属 ETF",
+      amount: vestedPortfolio.etfMarketValue,
+      weightPct: pct(etfCents),
+    },
+    {
+      id: "stock",
+      label: "个股持仓",
+      sublabel: "已归属个股",
+      amount: vestedPortfolio.stockMarketValue,
+      weightPct: pct(stockCents),
+    },
+  ];
+
+  if (brokCashCents > 0) {
+    segments.push({
+      id: "brokerage_cash",
+      label: "券商现金",
+      sublabel: "券商待投现金",
+      amount: vestedPortfolio.cashMarketValue,
+      weightPct: pct(brokCashCents),
+    });
+  }
+
+  return {
+    hasBankBalances: balances.length > 0,
+    safetyCushionTotal,
+    checkingTotal: fromCents(checkingCents),
+    savingsTotal: fromCents(savingsCents),
+    latestBankStatementDate,
+    previousSafetyCushionTotal: previousPoint ? previousPoint.totalBalance : null,
+    safetyCushionDelta:
+      previousPoint !== null
+        ? fromCents(safetyCushionCents - toCents(previousPoint.totalBalance))
+        : null,
+    avgMonthlyDailyBaselineSpend: avgBaseline,
+    baselineFullMonthsCount: baselineCf.fullMonthsCount,
+    safetyCushionCoverageMonths,
+    vestedPortfolioTotal: vestedPortfolio.totalMarketValue,
+    vestedEquityTotal: vestedPortfolio.equityMarketValue,
+    vestedBrokerageCashTotal: vestedPortfolio.cashMarketValue,
+    unvestedEquityTotal: fromCents(unvestedCents),
+    liquidAssetsTotal: fromCents(liquidCents),
+    safetyCushionWeightPct: pct(safetyCushionCents),
+    vestedPortfolioWeightPct: pct(vestedCents),
+    segments,
+    monthlyBalanceSeries,
   };
 }

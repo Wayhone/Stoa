@@ -57,6 +57,19 @@ export interface CashflowRow {
   notes: string;
 }
 
+export interface BankBalanceRow {
+  id: string;
+  sourceFile: string;
+  accountId: string;
+  statementDate: string;
+  statementMonth: string;
+  checkingBalance: number | null;
+  savingsBalance: number | null;
+  endingBalance: number;
+  currency: string;
+  notes: string;
+}
+
 export type TradeAction =
   | "buy"
   | "sell"
@@ -124,7 +137,55 @@ export type CoverageCellStatus =
   | "EMPTY_CONFIRMED"
   | "UNCONVERTED"
   | "MISSING"
+  | "NOT_YET_ISSUED"
   | "INACTIVE";
+
+export interface AccountStatementSchedule {
+  /** 0 = same calendar month as statementMonth; 1 = next calendar month (e.g. Apple Card) */
+  issueMonthOffset: 0 | 1;
+  /** Earliest typical statement closing/issue day of month (1-31) */
+  typicalDayStart: number;
+  /** Latest typical statement closing/issue day of month (1-31) */
+  typicalDayEnd: number;
+  /** Extra buffer days for weekends/holidays before flagging MISSING */
+  weekendBufferDays: number;
+}
+
+export const ACCOUNT_STATEMENT_SCHEDULES: Record<
+  string,
+  AccountStatementSchedule
+> = {
+  chase_checking_savings: {
+    issueMonthOffset: 0,
+    typicalDayStart: 4,
+    typicalDayEnd: 7,
+    weekendBufferDays: 2,
+  },
+  amex_plat: {
+    issueMonthOffset: 0,
+    typicalDayStart: 7,
+    typicalDayEnd: 11,
+    weekendBufferDays: 2,
+  },
+  chase_csp: {
+    issueMonthOffset: 0,
+    typicalDayStart: 13,
+    typicalDayEnd: 13,
+    weekendBufferDays: 2,
+  },
+  chase_cfu: {
+    issueMonthOffset: 0,
+    typicalDayStart: 19,
+    typicalDayEnd: 19,
+    weekendBufferDays: 2,
+  },
+  apple_card: {
+    issueMonthOffset: 1,
+    typicalDayStart: 1,
+    typicalDayEnd: 1,
+    weekendBufferDays: 1,
+  },
+};
 
 export interface CoverageCell {
   month: string;
@@ -133,6 +194,8 @@ export interface CoverageCell {
   statementDates: string[];
   sourceFiles: string[];
   rawFiles: string[];
+  expectedIssueDate?: string;
+  latestExpectedIssueDate?: string;
 }
 
 export interface CoverageAccountRow {
@@ -146,6 +209,7 @@ export interface CoverageAccountRow {
   emptyCount: number;
   unconvertedCount: number;
   missingCount: number;
+  notYetIssuedCount: number;
 }
 
 export interface TradesFileMeta {
@@ -166,6 +230,23 @@ export interface PositionsFileMeta {
   isLatestForAccount: boolean;
 }
 
+export interface BalancesFileMeta {
+  fileName: string;
+  accountId: string;
+  dateSpan: string;
+  rowCount: number;
+  latestStatementDate: string | null;
+}
+
+export interface LatestBankBalanceMeta {
+  accountId: string;
+  accountLabel: string;
+  statementDate: string;
+  checkingBalance: number | null;
+  savingsBalance: number | null;
+  endingBalance: number;
+}
+
 export interface CoverageMatrixData {
   months: string[];
   minMonth: string | null;
@@ -175,8 +256,12 @@ export interface CoverageMatrixData {
   totalEmptyConfirmed: number;
   totalUnconverted: number;
   totalMissing: number;
+  totalNotYetIssued: number;
   cashflowFilesCount: number;
   cashflowRowsCount: number;
+  balancesFiles: BalancesFileMeta[];
+  balancesRowsCount: number;
+  latestBalanceByAccount: Record<string, LatestBankBalanceMeta>;
   tradesFiles: TradesFileMeta[];
   tradesRowsCount: number;
   positionsFiles: PositionsFileMeta[];
@@ -222,6 +307,7 @@ export interface DashboardPayload {
   generatedAt: string;
   coverage: CoverageMatrixData;
   cashflow: CashflowRow[];
+  balances: BankBalanceRow[];
   trades: TradeRow[];
   positions: PositionRow[];
   quoteStatus: QuoteServiceStatus;
@@ -229,6 +315,12 @@ export interface DashboardPayload {
 }
 
 export type BaselineMode = "all" | "exclude_outlier" | "only_outlier";
+export type LedgerTierFilter =
+  | "all"
+  | "fixed"
+  | "variable"
+  | "baseline"
+  | "outlier";
 export type OffsetMode = "net" | "gross";
 export type PortfolioScope = "vested" | "all" | "robinhood";
 
@@ -280,9 +372,20 @@ export const TX_TYPE_LABELS: Record<CashflowTxType, string> = {
 };
 
 export const SPEND_TIER_LABELS: Record<Exclude<SpendTier, "">, string> = {
-  fixed: "固定支出 (Fixed)",
-  variable: "日常弹性 (Variable)",
-  outlier: "偶发/大额 (Outlier)",
+  fixed: "固定支出",
+  variable: "日常弹性",
+  outlier: "偶发大额",
+};
+
+export const ASSET_CLASS_LABELS: Record<AssetClass, string> = {
+  etf: "指数基金",
+  stock: "个股",
+  cash: "账户现金",
+};
+
+export const VESTING_STATUS_LABELS: Record<VestingStatus, string> = {
+  vested: "已归属",
+  unvested: "未归属",
 };
 
 export const TRADE_ACTION_LABELS: Record<TradeAction, string> = {

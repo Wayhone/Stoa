@@ -20,6 +20,7 @@ Stoa/
 │   └── schwab_equity/
 ├── data/                            # 标准化客观 CSV（供 Stoa 直接解析计算）
 │   ├── cashflow/                    # 现金流账单流水（信用卡 + Checking/Savings）
+│   ├── balances/                    # 银行账户期末余额快照（Checking + Savings 安全垫）
 │   └── investments/
 │       ├── trades/                  # 券商活动流水（买卖 / 定投 / 分红 / 预扣税）
 │       └── positions/               # 分账户持仓快照（按快照日期存放）
@@ -64,17 +65,24 @@ Stoa/
   - 示例：`amex_plat__cashflow__2026-12.csv`
 - **日期口径**：文件名中的 `<YYYY-MM>` 统一对应**账单月（`Statement_Date` 所在月份）**，而非单笔交易发生日，确保每个月度账单与 `raw/` 下的月结单 PDF 一一对应。
 
-### 3.2 券商活动流水（`data/investments/trades/`）
+### 3.2 银行账户期末余额快照（`data/balances/`）
+- **多账期打包文件**：`<account_id>__balances__<YYYY-MM>_to_<YYYY-MM>.csv`
+  - 示例：`chase_checking_savings__balances__2026-01_to_2026-12.csv`
+- **单月增量文件**：`<account_id>__balances__<YYYY-MM>.csv`
+  - 示例：`chase_checking_savings__balances__2027-01.csv`
+- **职责边界**：随每月银行 Checking/Savings 账单顺手提取当期 `Ending Balance`，与券商 `positions` 保持独立，用于计算「安全垫」与「流动总资产」。
+
+### 3.3 券商活动流水（`data/investments/trades/`）
 - **区间流水文件**：`<account_id>__trades__<YYYY-MM-DD>_to_<YYYY-MM-DD>.csv`
   - 示例：`robinhood__trades__2025-09-02_to_2026-12-23.csv`
 - **日期口径**：对应文件内实际覆盖的起止日期（或券商导出的查询起止日期）。
 
-### 3.3 分账户持仓快照（`data/investments/positions/`）
+### 3.4 分账户持仓快照（`data/investments/positions/`）
 - **快照文件**：`<account_id>__positions__<YYYY-MM-DD>.csv`
   - 示例：`robinhood__positions__2026-12-26.csv`、`schwab_equity__positions__2026-12-26.csv`
-- **分账户原则**：每个券商/股权账户独立存放快照文件，便于 Phase 1 看板按「全口径 / 已归属 / 个人主动账户」自由组合切换。
+- **分账户原则**：每个券商/股权账户独立存放快照文件，便于看板按「落袋已归属 / 全口径 / 个人主动账户」自由组合切换。
 
-### 3.4 主观笔记（`notes/insights/`）
+### 3.5 主观笔记（`notes/insights/`）
 - **命名格式**：`<YYYY-MM-DD>__<topic_slug>.md`
   - 示例：`2026-12-26__investment_strategy_and_review.md`
 
@@ -84,10 +92,11 @@ Stoa/
 
 核心原则：**只追加新文件（Append-only），不手工编辑合并旧 CSV**。
 
-1. **现金流月度增量**：
+1. **现金流与银行余额月度增量**：
    - 将新下载的银行 PDF 放入 `raw/<account_id>/`。
-   - 用标准转换 Prompt（第 2 步产出）转为标准 CSV，直接保存为 `data/cashflow/<account_id>__cashflow__<YYYY-MM>.csv`。
-   - 若某个月一次补齐多期账单，保存为 `<account_id>__cashflow__<YYYY-MM>_to_<YYYY-MM>.csv`。
+   - 用标准转换 Prompt（`schemas/prompts/`）转为标准 CSV，直接保存为 `data/cashflow/<account_id>__cashflow__<YYYY-MM>.csv`。
+   - 若为银行活期/储蓄账户（如 `chase_checking_savings`），同步将账单汇总页的期末余额保存为 `data/balances/<account_id>__balances__<YYYY-MM>.csv`。
+   - 若某个月一次补齐多期账单，保存为 `<account_id>__cashflow__<YYYY-MM>_to_<YYYY-MM>.csv`（及对应的 `balances` 范围文件）。
 2. **券商交易增量**：
    - 推荐按增量日期区间导出并保存为新的 `<account_id>__trades__<start>_to_<end>.csv`；若券商只支持全量/年度导出，也可用覆盖区间的新文件替换旧文件。
    - Stoa 加载同一账户的多个流水文件时，按确定性行指纹去重（`account_id + date + ticker + action + quantity + total_amount`），防止边界日重叠造成重复计入。

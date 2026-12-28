@@ -1,22 +1,159 @@
 @import "tailwindcss";
 
-:root {
-  --bg-canvas: #f6f7f8;
-  --bg-surface: #ffffff;
-  --bg-subtle: #f1f3f5;
-  --border-hairline: #e2e6ea;
-  --text-primary: #14181f;
-  --text-secondary: #4a5565;
-  --text-muted: #717d8c;
+/* ==========================================================================
+   Stoa Visual System: Stoic Stone (Light) & Soft Basalt (Dark Mode)
+   Low-saturation architectural palette designed for calm financial review.
+   ========================================================================== */
+
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+  --bg-canvas: #efece6;
+  --bg-sidebar: #e7e3da;
+  --bg-surface: #f8f6f1;
+  --bg-elevated: #fcfbf8;
+  --bg-subtle: #ede9e0;
+  --bg-hover: #e5e0d5;
+
+  --border-default: #dcd7cc;
+  --border-subtle: #e6e2d8;
+  --border-strong: #c2bcb0;
+
+  --text-primary: #1c1b18;
+  --text-secondary: #57534c;
+  --text-muted: #847e74;
+
+  --accent-primary: #262521;
+  --accent-primary-hover: #383630;
+  --accent-contrast: #f8f6f1;
+
+  --positive-text: #1f6e54;
+  --positive-bg: #e2efe9;
+  --positive-border: #bad6ca;
+
+  --negative-text: #a33b39;
+  --negative-bg: #f3e4e3;
+  --negative-border: #debebc;
+
+  --warning-text: #8c5914;
+  --warning-bg: #f3ebdc;
+  --warning-border: #decba7;
+
+  --backdrop-overlay: rgba(24, 23, 20, 0.36);
+  --shadow-elevated: 0 12px 32px -8px rgba(24, 23, 20, 0.12),
+    0 2px 8px -2px rgba(24, 23, 20, 0.06);
+
+  --scrollbar-thumb: #c9c3b7;
+  --scrollbar-thumb-hover: #aba496;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg-canvas: #141412;
+  --bg-sidebar: #10100e;
+  --bg-surface: #1c1b18;
+  --bg-elevated: #24231f;
+  --bg-subtle: #21201c;
+  --bg-hover: #292722;
+
+  --border-default: #2e2c27;
+  --border-subtle: #25231f;
+  --border-strong: #434039;
+
+  --text-primary: #eae6df;
+  --text-secondary: #a6a096;
+  --text-muted: #767168;
+
+  --accent-primary: #e6e1d8;
+  --accent-primary-hover: #f2eee6;
+  --accent-contrast: #171614;
+
+  --positive-text: #65bc9c;
+  --positive-bg: rgba(47, 133, 103, 0.16);
+  --positive-border: rgba(101, 188, 156, 0.28);
+
+  --negative-text: #e07f7b;
+  --negative-bg: rgba(185, 74, 72, 0.16);
+  --negative-border: rgba(224, 127, 123, 0.28);
+
+  --warning-text: #deb16a;
+  --warning-bg: rgba(196, 138, 45, 0.16);
+  --warning-border: rgba(222, 177, 106, 0.28);
+
+  --backdrop-overlay: rgba(6, 6, 5, 0.62);
+  --shadow-elevated: 0 16px 40px -8px rgba(0, 0, 0, 0.52),
+    0 4px 12px -2px rgba(0, 0, 0, 0.34);
+
+  --scrollbar-thumb: #38352f;
+  --scrollbar-thumb-hover: #4d4941;
 }
 
 html,
 body {
+  min-height: 100%;
+  margin: 0;
+  padding: 0;
   background-color: var(--bg-canvas);
   color: var(--text-primary);
-  font-family: -apple-system, BlinkMacSystemFont, "Inter", "SF Pro Text", "Segoe UI", Roboto, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, "Inter", "SF Pro Text",
+    "Segoe UI", Roboto, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei",
+    sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  overflow-x: clip;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 160ms ease, color 160ms ease;
+}
+
+button,
+a,
+select,
+input {
+  touch-action: manipulation;
+}
+
+select,
+input[type="text"],
+input[type="search"] {
+  background-color: var(--bg-elevated);
+  color: var(--text-primary);
+  border-color: var(--border-default);
+}
+
+select:focus,
+input[type="text"]:focus,
+input[type="search"]:focus {
+  border-color: var(--border-strong);
+  outline: none;
+}
+
+/* Prevent iOS Safari implicit zoom on touch screens (< 1024px) */
+@media (max-width: 1023px) {
+  select,
+  input[type="text"],
+  input[type="search"],
+  input[type="email"],
+  input[type="number"],
+  textarea {
+    font-size: 16px;
+  }
+}
+
+.safe-top {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 .tabular-nums {
@@ -24,11 +161,29 @@ body {
 }
 
 .font-mono-num {
-  font-family: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Monaco, Consolas, monospace;
+  font-family: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Monaco,
+    Consolas, monospace;
   font-variant-numeric: tabular-nums lining-nums;
 }
 
-/* Subtle custom scrollbars for data tables */
+/* Reusable semantic utility classes */
+.stoa-card {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  border-radius: 0.75rem;
+}
+
+.stoa-card-elevated {
+  background-color: var(--bg-elevated);
+  border: 1px solid var(--border-default);
+  box-shadow: var(--shadow-elevated);
+}
+
+.stoa-divider {
+  border-color: var(--border-subtle);
+}
+
+/* Subtle custom scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -39,10 +194,10 @@ body {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #cbd2d9;
+  background: var(--scrollbar-thumb);
   border-radius: 3px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #9aa5b1;
+  background: var(--scrollbar-thumb-hover);
 }

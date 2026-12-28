@@ -1,11 +1,12 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
-  Database,
-  FileSpreadsheet,
+  ChevronDown,
+  ChevronUp,
+  Clock,
   FolderClock,
   MinusCircle,
 } from "lucide-react";
@@ -14,16 +15,25 @@ import {
   CoverageMatrixData,
   formatAccountLabel,
 } from "@/lib/types";
+import { useWorkbench } from "./WorkbenchContext";
 
 interface CoverageSectionProps {
   coverage: CoverageMatrixData;
+}
+
+function formatShortMonthDay(isoDate?: string): string | null {
+  if (!isoDate) return null;
+  const match = /^\d{4}-(\d{2})-(\d{2})$/.exec(isoDate);
+  if (!match) return null;
+  return `${Number(match[1])}/${Number(match[2])}`;
 }
 
 function renderCoverageCell(cell: CoverageCell | undefined) {
   if (!cell || cell.status === "INACTIVE") {
     return (
       <div
-        className="inline-flex items-center justify-center rounded px-2 py-1 text-xs text-slate-400"
+        className="inline-flex items-center justify-center rounded px-2 py-1 text-xs"
+        style={{ color: "var(--text-muted)" }}
         title="早于该账户首期已入库账单"
       >
         —
@@ -33,14 +43,11 @@ function renderCoverageCell(cell: CoverageCell | undefined) {
 
   if (cell.status === "OK") {
     const tooltip = [
-      `状态: OK (${cell.txCount} 笔记录)`,
+      `已入库 (${cell.txCount} 笔记录)`,
       cell.statementDates.length > 0
         ? `结账日: ${cell.statementDates.join(", ")}`
         : "",
-      cell.sourceFiles.length > 0
-        ? `CSV: ${cell.sourceFiles.join(", ")}`
-        : "",
-      cell.rawFiles.length > 0 ? `原始账单: ${cell.rawFiles.join(", ")}` : "",
+      cell.sourceFiles.length > 0 ? `文件: ${cell.sourceFiles.join(", ")}` : "",
     ]
       .filter(Boolean)
       .join("\n");
@@ -48,10 +55,15 @@ function renderCoverageCell(cell: CoverageCell | undefined) {
     return (
       <div
         title={tooltip}
-        className="inline-flex flex-col items-center rounded border border-emerald-200/80 bg-emerald-50/70 px-2.5 py-1 text-emerald-800"
+        className="inline-flex min-w-[54px] flex-col items-center rounded-md border px-2 py-1"
+        style={{
+          backgroundColor: "var(--positive-bg)",
+          borderColor: "var(--positive-border)",
+          color: "var(--positive-text)",
+        }}
       >
-        <span className="text-[11px] font-semibold tracking-wide">OK</span>
-        <span className="tabular-nums text-[10px] text-emerald-700/90">
+        <span className="text-[11px] font-semibold">完整</span>
+        <span className="tabular-nums text-[10px] opacity-85">
           {cell.txCount} 笔
         </span>
       </div>
@@ -59,171 +71,322 @@ function renderCoverageCell(cell: CoverageCell | undefined) {
   }
 
   if (cell.status === "EMPTY_CONFIRMED") {
-    const tooltip = `已确认零交易空账单\nCSV: ${cell.sourceFiles.join(", ")}`;
+    const tooltip = `已核对当期零交易\n文件: ${cell.sourceFiles.join(", ")}`;
     return (
       <div
         title={tooltip}
-        className="inline-flex flex-col items-center rounded border border-slate-300 bg-slate-100 px-2 py-1 text-slate-700"
+        className="inline-flex min-w-[54px] flex-col items-center rounded-md border px-2 py-1"
+        style={{
+          backgroundColor: "var(--bg-subtle)",
+          borderColor: "var(--border-default)",
+          color: "var(--text-secondary)",
+        }}
       >
-        <span className="text-[11px] font-semibold">EMPTY</span>
-        <span className="text-[10px] text-slate-500">零交易</span>
+        <span className="text-[11px] font-semibold">零交易</span>
+        <span
+          className="text-[10px]"
+          style={{ color: "var(--text-muted)" }}
+        >
+          已确认
+        </span>
       </div>
     );
   }
 
   if (cell.status === "UNCONVERTED") {
-    const tooltip = `raw/ 已存在原始账单但尚未转换为 data/cashflow CSV:\n${cell.rawFiles.join(
+    const tooltip = `检测到已下载原始账单但尚未转换入库:\n${cell.rawFiles.join(
       "\n"
     )}`;
     return (
       <div
         title={tooltip}
-        className="inline-flex flex-col items-center rounded border border-amber-300 bg-amber-50 px-2 py-1 text-amber-900"
+        className="inline-flex min-w-[54px] flex-col items-center rounded-md border px-2 py-1"
+        style={{
+          backgroundColor: "var(--warning-bg)",
+          borderColor: "var(--warning-border)",
+          color: "var(--warning-text)",
+        }}
       >
-        <span className="text-[11px] font-semibold">UNCONVERTED</span>
-        <span className="text-[10px] text-amber-700">待转换</span>
+        <span className="text-[11px] font-semibold">待转换</span>
+        <span className="text-[10px] opacity-85">有原件</span>
+      </div>
+    );
+  }
+
+  if (cell.status === "NOT_YET_ISSUED") {
+    const shortDate = formatShortMonthDay(cell.expectedIssueDate);
+    const tooltip = [
+      "该账期尚未到达预计出单日，不计入缺失告警",
+      cell.expectedIssueDate ? `预计出单日: ${cell.expectedIssueDate}` : "",
+      cell.latestExpectedIssueDate
+        ? `顺延缓冲截止: ${cell.latestExpectedIssueDate}`
+        : "",
+    ]
+      .filter(Boolean)
+      .join("\n");
+
+    return (
+      <div
+        title={tooltip}
+        className="inline-flex min-w-[54px] flex-col items-center rounded-md border border-dashed px-2 py-1"
+        style={{
+          backgroundColor: "var(--bg-subtle)",
+          borderColor: "var(--border-default)",
+          color: "var(--text-secondary)",
+        }}
+      >
+        <span className="text-[11px] font-semibold">未出账</span>
+        <span
+          className="tabular-nums text-[10px]"
+          style={{ color: "var(--text-muted)" }}
+        >
+          {shortDate ? `预计 ${shortDate}` : "待出单"}
+        </span>
       </div>
     );
   }
 
   return (
     <div
-      title="期望连续账期内缺失该月账单（data/ 与 raw/ 均未检测到）"
-      className="inline-flex flex-col items-center rounded border border-rose-300 bg-rose-50 px-2.5 py-1 text-rose-800"
+      title={
+        cell.latestExpectedIssueDate
+          ? `已超过预计出单日 (${cell.latestExpectedIssueDate}) 仍无账单数据，请检查是否遗漏下载或入库`
+          : "连续账期内缺失该月账单（尚未下载原始账单或入库）"
+      }
+      className="inline-flex min-w-[54px] flex-col items-center rounded-md border px-2 py-1"
+      style={{
+        backgroundColor: "var(--negative-bg)",
+        borderColor: "var(--negative-border)",
+        color: "var(--negative-text)",
+      }}
     >
-      <span className="text-[11px] font-semibold">MISSING</span>
-      <span className="text-[10px] text-rose-700">缺账期</span>
+      <span className="text-[11px] font-semibold">缺账期</span>
+      <span className="text-[10px] opacity-85">待补齐</span>
     </div>
   );
 }
 
 export function CoverageSection({ coverage }: CoverageSectionProps) {
+  const { money } = useWorkbench();
+  const [showFilesDetail, setShowFilesDetail] = useState(false);
+
+  const latestBalances = Object.values(coverage.latestBalanceByAccount);
+
   return (
-    <section className="space-y-4">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-semibold uppercase tracking-widest text-slate-400">
-              01 · Data Hygiene
-            </span>
-          </div>
-          <h2 className="mt-0.5 text-lg font-semibold tracking-tight text-slate-900">
-            账期覆盖度与数据源检查
-          </h2>
-          <p className="text-xs text-slate-500">
-            按账单结账月（<code className="rounded bg-slate-200/70 px-1 py-0.5 text-[11px]">statement_date</code>）交叉核对{" "}
-            <code className="rounded bg-slate-200/70 px-1 py-0.5 text-[11px]">data/cashflow/</code> 与{" "}
-            <code className="rounded bg-slate-200/70 px-1 py-0.5 text-[11px]">raw/</code>，识别断档与未转换账单。
-          </p>
+    <div className="space-y-5">
+      {/* Summary Counters */}
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
+        <div
+          className="flex items-center justify-between rounded-lg border px-3 py-2 text-xs"
+          style={{
+            backgroundColor: "var(--positive-bg)",
+            borderColor: "var(--positive-border)",
+            color: "var(--positive-text)",
+          }}
+        >
+          <span className="inline-flex items-center gap-1.5 font-medium">
+            <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+            <span>已入库账期</span>
+          </span>
+          <strong className="tabular-nums text-sm">{coverage.totalOk}</strong>
         </div>
 
-        {/* Status Legend & Counts */}
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          <span className="inline-flex items-center gap-1.5 rounded-md border border-emerald-200 bg-emerald-50/80 px-2.5 py-1 font-medium text-emerald-800">
-            <CheckCircle2 className="h-3.5 w-3.5" />
-            <span>OK 已入库</span>
-            <strong className="tabular-nums">{coverage.totalOk}</strong>
+        <div
+          className="flex items-center justify-between rounded-lg border px-3 py-2 text-xs"
+          style={{
+            backgroundColor: "var(--bg-elevated)",
+            borderColor: "var(--border-default)",
+            color: "var(--text-secondary)",
+          }}
+        >
+          <span className="inline-flex items-center gap-1.5 font-medium">
+            <MinusCircle className="h-3.5 w-3.5 shrink-0" />
+            <span>零交易确认</span>
           </span>
-          <span className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 py-1 font-medium text-slate-600">
-            <MinusCircle className="h-3.5 w-3.5 text-slate-400" />
-            <span>EMPTY_CONFIRMED</span>
-            <strong className="tabular-nums">{coverage.totalEmptyConfirmed}</strong>
+          <strong className="tabular-nums text-sm">
+            {coverage.totalEmptyConfirmed}
+          </strong>
+        </div>
+
+        <div
+          className="flex items-center justify-between rounded-lg border px-3 py-2 text-xs"
+          style={{
+            backgroundColor: "var(--bg-elevated)",
+            borderColor: "var(--border-default)",
+            color: "var(--text-secondary)",
+          }}
+        >
+          <span className="inline-flex items-center gap-1.5 font-medium">
+            <Clock className="h-3.5 w-3.5 shrink-0" />
+            <span>未出账</span>
           </span>
-          <span
-            className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 font-medium ${
-              coverage.totalUnconverted > 0
-                ? "border-amber-300 bg-amber-50 text-amber-900"
-                : "border-slate-200 bg-white text-slate-600"
-            }`}
-          >
-            <FolderClock className="h-3.5 w-3.5" />
-            <span>UNCONVERTED</span>
-            <strong className="tabular-nums">{coverage.totalUnconverted}</strong>
+          <strong className="tabular-nums text-sm">
+            {coverage.totalNotYetIssued}
+          </strong>
+        </div>
+
+        <div
+          className="flex items-center justify-between rounded-lg border px-3 py-2 text-xs"
+          style={
+            coverage.totalUnconverted > 0
+              ? {
+                  backgroundColor: "var(--warning-bg)",
+                  borderColor: "var(--warning-border)",
+                  color: "var(--warning-text)",
+                }
+              : {
+                  backgroundColor: "var(--bg-elevated)",
+                  borderColor: "var(--border-default)",
+                  color: "var(--text-secondary)",
+                }
+          }
+        >
+          <span className="inline-flex items-center gap-1.5 font-medium">
+            <FolderClock className="h-3.5 w-3.5 shrink-0" />
+            <span>待转换原件</span>
           </span>
-          <span
-            className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 font-medium ${
-              coverage.totalMissing > 0
-                ? "border-rose-300 bg-rose-50 text-rose-800"
-                : "border-slate-200 bg-white text-slate-600"
-            }`}
-          >
-            <AlertTriangle className="h-3.5 w-3.5" />
-            <span>MISSING 缺失</span>
-            <strong className="tabular-nums">{coverage.totalMissing}</strong>
+          <strong className="tabular-nums text-sm">
+            {coverage.totalUnconverted}
+          </strong>
+        </div>
+
+        <div
+          className="flex items-center justify-between rounded-lg border px-3 py-2 text-xs"
+          style={
+            coverage.totalMissing > 0
+              ? {
+                  backgroundColor: "var(--negative-bg)",
+                  borderColor: "var(--negative-border)",
+                  color: "var(--negative-text)",
+                }
+              : {
+                  backgroundColor: "var(--bg-elevated)",
+                  borderColor: "var(--border-default)",
+                  color: "var(--text-secondary)",
+                }
+          }
+        >
+          <span className="inline-flex items-center gap-1.5 font-medium">
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+            <span>缺失账期</span>
           </span>
+          <strong className="tabular-nums text-sm">
+            {coverage.totalMissing}
+          </strong>
         </div>
       </div>
 
-      {/* Cashflow Account x Statement Month Matrix */}
-      <div className="overflow-hidden rounded-lg border border-slate-200/90 bg-white">
-        <div className="flex items-center justify-between border-b border-slate-200/80 bg-slate-50/70 px-4 py-2.5">
-          <div className="flex items-center gap-2 text-xs font-medium text-slate-700">
-            <Database className="h-3.5 w-3.5 text-slate-500" />
-            <span>现金流账户 × 账单月覆盖矩阵</span>
-            {coverage.minMonth && coverage.maxMonth && (
-              <span className="tabular-nums text-slate-400">
-                ({coverage.minMonth} → {coverage.maxMonth})
-              </span>
-            )}
-          </div>
-          <div className="tabular-nums text-xs text-slate-500">
-            已加载 {coverage.cashflowFilesCount} 个 CSV · 共{" "}
-            <strong className="font-semibold text-slate-800">
-              {coverage.cashflowRowsCount}
-            </strong>{" "}
-            条流水
-          </div>
+      {/* Account x Statement Month Matrix */}
+      <div
+        className="overflow-hidden rounded-xl border"
+        style={{
+          borderColor: "var(--border-default)",
+          backgroundColor: "var(--bg-elevated)",
+        }}
+      >
+        <div
+          className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2.5 text-xs"
+          style={{
+            borderColor: "var(--border-default)",
+            backgroundColor: "var(--bg-subtle)",
+          }}
+        >
+          <span
+            className="font-semibold"
+            style={{ color: "var(--text-primary)" }}
+          >
+            现金流账户 × 账单月覆盖矩阵
+          </span>
+          <span
+            className="tabular-nums"
+            style={{ color: "var(--text-secondary)" }}
+          >
+            共加载 {coverage.cashflowRowsCount} 条有效流水
+          </span>
         </div>
 
         <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-left text-sm">
+          <table className="w-full border-collapse text-left text-xs">
             <thead>
-              <tr className="border-b border-slate-200/80 bg-slate-50/40 text-xs font-medium text-slate-500">
-                <th className="py-2.5 pl-4 pr-3">账户 (Account)</th>
+              <tr
+                className="border-b font-medium"
+                style={{
+                  borderColor: "var(--border-subtle)",
+                  color: "var(--text-muted)",
+                }}
+              >
+                <th
+                  className="sticky left-0 z-10 min-w-[140px] border-r py-2.5 pl-4 pr-3"
+                  style={{
+                    backgroundColor: "var(--bg-elevated)",
+                    borderColor: "var(--border-subtle)",
+                  }}
+                >
+                  账户名称
+                </th>
                 {coverage.months.map((m) => (
                   <th
                     key={m}
-                    className="px-2.5 py-2.5 text-center font-mono-num font-medium"
+                    className="whitespace-nowrap px-2 py-2.5 text-center font-mono-num font-medium"
                   >
                     {m}
                   </th>
                 ))}
-                <th className="py-2.5 pl-3 pr-4 text-right">累计条数 / 完整性</th>
+                <th className="whitespace-nowrap py-2.5 pl-3 pr-4 text-right">
+                  完整性
+                </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody className="divide-y stoa-divider">
               {coverage.accounts.map((acct) => (
-                <tr key={acct.accountId} className="hover:bg-slate-50/60">
-                  <td className="py-3 pl-4 pr-3">
-                    <div className="font-medium text-slate-900">
+                <tr key={acct.accountId}>
+                  <td
+                    className="sticky left-0 z-10 border-r py-2.5 pl-4 pr-3"
+                    style={{
+                      backgroundColor: "var(--bg-elevated)",
+                      borderColor: "var(--border-subtle)",
+                    }}
+                  >
+                    <div
+                      className="font-medium"
+                      style={{ color: "var(--text-primary)" }}
+                    >
                       {acct.accountLabel}
                     </div>
-                    <div className="font-mono-num text-xs text-slate-400">
-                      {acct.accountId}
+                    <div
+                      className="tabular-nums text-[11px]"
+                      style={{ color: "var(--text-muted)" }}
+                    >
+                      累计 {acct.totalRows} 笔
                     </div>
                   </td>
                   {coverage.months.map((m) => (
-                    <td key={m} className="px-2 py-2.5 text-center align-middle">
+                    <td
+                      key={m}
+                      className="whitespace-nowrap px-1.5 py-2 text-center align-middle"
+                    >
                       {renderCoverageCell(acct.cells[m])}
                     </td>
                   ))}
-                  <td className="py-3 pl-3 pr-4 text-right">
-                    <div className="tabular-nums text-xs font-medium text-slate-800">
-                      {acct.totalRows} 条
-                    </div>
-                    <div className="mt-0.5 text-[11px]">
-                      {acct.missingCount > 0 || acct.unconvertedCount > 0 ? (
-                        <span className="font-medium text-rose-700">
-                          {acct.missingCount > 0 && `缺 ${acct.missingCount} 期 `}
-                          {acct.unconvertedCount > 0 &&
-                            `待转 ${acct.unconvertedCount} 期`}
-                        </span>
-                      ) : (
-                        <span className="text-emerald-700">
-                          连续完整 ({acct.okCount + acct.emptyCount} 期)
-                        </span>
-                      )}
-                    </div>
+                  <td className="whitespace-nowrap py-2.5 pl-3 pr-4 text-right text-[11px]">
+                    {acct.missingCount > 0 || acct.unconvertedCount > 0 ? (
+                      <span
+                        className="font-medium"
+                        style={{ color: "var(--negative-text)" }}
+                      >
+                        {acct.missingCount > 0 && `缺 ${acct.missingCount} 期 `}
+                        {acct.unconvertedCount > 0 &&
+                          `待转 ${acct.unconvertedCount} 期`}
+                      </span>
+                    ) : (
+                      <span style={{ color: "var(--positive-text)" }}>
+                        连续完整 ({acct.okCount + acct.emptyCount} 期
+                        {acct.notYetIssuedCount > 0
+                          ? ` · ${acct.notYetIssuedCount} 期未出账`
+                          : ""}
+                        )
+                      </span>
+                    )}
                   </td>
                 </tr>
               ))}
@@ -232,105 +395,235 @@ export function CoverageSection({ coverage }: CoverageSectionProps) {
         </div>
       </div>
 
-      {/* Investment Files & Snapshot Dates */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        {/* Positions Snapshots */}
-        <div className="rounded-lg border border-slate-200/90 bg-white">
-          <div className="flex items-center justify-between border-b border-slate-200/80 bg-slate-50/70 px-4 py-2.5">
-            <div className="flex items-center gap-2 text-xs font-medium text-slate-700">
-              <FileSpreadsheet className="h-3.5 w-3.5 text-slate-500" />
-              <span>持仓快照文件 (data/investments/positions/)</span>
-            </div>
-            <span className="tabular-nums text-xs text-slate-500">
-              生效持仓行:{" "}
-              <strong className="font-semibold text-slate-800">
-                {coverage.positionsLatestRowsCount}
-              </strong>
+      {/* Latest Snapshots Summary (Bank Safety Cushion + Brokerage Positions & Trades) */}
+      <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
+        {/* Bank Safety Cushion Snapshots */}
+        <div
+          className="rounded-xl border p-3.5"
+          style={{
+            borderColor: "var(--border-default)",
+            backgroundColor: "var(--bg-elevated)",
+          }}
+        >
+          <div className="flex items-center justify-between text-xs">
+            <span
+              className="font-semibold"
+              style={{ color: "var(--text-primary)" }}
+            >
+              安全垫期末余额快照
+            </span>
+            <span
+              className="tabular-nums"
+              style={{ color: "var(--text-muted)" }}
+            >
+              共 {coverage.balancesRowsCount} 期记录
             </span>
           </div>
-          <div className="divide-y divide-slate-100 px-4 py-1">
-            {coverage.positionsFiles.map((pf) => (
+          <div className="mt-2.5 space-y-2">
+            {latestBalances.map((b) => (
               <div
-                key={pf.fileName}
-                className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs"
+                key={b.accountId}
+                className="flex items-center justify-between gap-2 text-xs"
               >
                 <div>
-                  <div className="flex items-center gap-2">
-                    <span className="font-medium text-slate-800">
-                      {formatAccountLabel(pf.accountId)}
-                    </span>
-                    {pf.isLatestForAccount ? (
-                      <span className="rounded border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800">
-                        最新生效快照
-                      </span>
-                    ) : (
-                      <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-500">
-                        历史归档
-                      </span>
-                    )}
+                  <div
+                    className="font-medium"
+                    style={{ color: "var(--text-primary)" }}
+                  >
+                    {b.accountLabel}
                   </div>
-                  <div className="mt-0.5 font-mono-num text-[11px] text-slate-400">
-                    {pf.fileName}
+                  <div
+                    className="text-[11px] tabular-nums"
+                    style={{ color: "var(--text-muted)" }}
+                  >
+                    最新结账日 {b.statementDate}
                   </div>
                 </div>
-                <div className="text-right tabular-nums">
-                  <div className="font-medium text-slate-800">
-                    快照日 {pf.asOfDate}
-                  </div>
-                  <div className="text-[11px] text-slate-500">{pf.rowCount} 行记录</div>
+                <div
+                  className="font-mono-num font-semibold"
+                  style={{ color: "var(--text-primary)" }}
+                >
+                  {money(b.endingBalance)}
                 </div>
               </div>
             ))}
+            {latestBalances.length === 0 && (
+              <div
+                className="text-xs"
+                style={{ color: "var(--text-muted)" }}
+              >
+                尚未导入银行期末余额快照
+              </div>
+            )}
           </div>
         </div>
 
-        {/* Trades Files */}
-        <div className="rounded-lg border border-slate-200/90 bg-white">
-          <div className="flex items-center justify-between border-b border-slate-200/80 bg-slate-50/70 px-4 py-2.5">
-            <div className="flex items-center gap-2 text-xs font-medium text-slate-700">
-              <FileSpreadsheet className="h-3.5 w-3.5 text-slate-500" />
-              <span>券商活动流水 (data/investments/trades/)</span>
-            </div>
-            <span className="tabular-nums text-xs text-slate-500">
-              指纹去重后:{" "}
-              <strong className="font-semibold text-slate-800">
-                {coverage.tradesRowsCount}
-              </strong>{" "}
-              条
+        {/* Investment Positions & Trades Coverage */}
+        <div
+          className="rounded-xl border p-3.5"
+          style={{
+            borderColor: "var(--border-default)",
+            backgroundColor: "var(--bg-elevated)",
+          }}
+        >
+          <div className="flex items-center justify-between text-xs">
+            <span
+              className="font-semibold"
+              style={{ color: "var(--text-primary)" }}
+            >
+              投资组合快照与交易覆盖
+            </span>
+            <span
+              className="tabular-nums"
+              style={{ color: "var(--text-muted)" }}
+            >
+              持仓 {coverage.positionsLatestRowsCount} 行 · 交易{" "}
+              {coverage.tradesRowsCount} 条
             </span>
           </div>
-          <div className="divide-y divide-slate-100 px-4 py-1">
+          <div className="mt-2.5 space-y-2 text-xs">
+            {Object.entries(coverage.latestAsOfByAccount).map(
+              ([acctId, asOf]) => (
+                <div
+                  key={acctId}
+                  className="flex items-center justify-between gap-2"
+                >
+                  <span style={{ color: "var(--text-primary)" }}>
+                    {formatAccountLabel(acctId)} 持仓快照
+                  </span>
+                  <span
+                    className="font-mono-num text-[11px]"
+                    style={{ color: "var(--text-secondary)" }}
+                  >
+                    截至 {asOf}
+                  </span>
+                </div>
+              )
+            )}
             {coverage.tradesFiles.map((tf) => (
               <div
                 key={tf.fileName}
-                className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs"
+                className="flex items-center justify-between gap-2"
               >
-                <div>
-                  <div className="flex items-center gap-2">
-                    <span className="font-medium text-slate-800">
-                      {formatAccountLabel(tf.accountId)}
-                    </span>
-                    <span className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono-num text-[10px] text-slate-600">
-                      {tf.dateSpan}
-                    </span>
-                  </div>
-                  <div className="mt-0.5 font-mono-num text-[11px] text-slate-400">
-                    {tf.fileName}
-                  </div>
-                </div>
-                <div className="text-right tabular-nums">
-                  <div className="font-medium text-slate-800">
-                    加载 {tf.loadedRowCount} 条
-                  </div>
-                  <div className="text-[11px] text-slate-500">
-                    原始 {tf.rawRowCount} 行
-                  </div>
-                </div>
+                <span style={{ color: "var(--text-primary)" }}>
+                  {formatAccountLabel(tf.accountId)} 交易流水
+                </span>
+                <span
+                  className="font-mono-num text-[11px]"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  {tf.dateSpan} ({tf.loadedRowCount} 条)
+                </span>
               </div>
             ))}
           </div>
         </div>
       </div>
-    </section>
+
+      {/* Progressive Disclosure: Underlying Local Data Files Inventory */}
+      <div
+        className="rounded-xl border"
+        style={{
+          borderColor: "var(--border-default)",
+          backgroundColor: "var(--bg-elevated)",
+        }}
+      >
+        <button
+          type="button"
+          onClick={() => setShowFilesDetail((v) => !v)}
+          className="flex w-full items-center justify-between px-4 py-2.5 text-left text-xs font-medium"
+          style={{ color: "var(--text-secondary)" }}
+        >
+          <span>
+            查看底层本地文件清单（{coverage.cashflowFilesCount} 个现金流文件 ·{" "}
+            {coverage.balancesFiles.length} 个余额文件 ·{" "}
+            {coverage.positionsFiles.length} 个持仓文件 ·{" "}
+            {coverage.tradesFiles.length} 个交易文件）
+          </span>
+          {showFilesDetail ? (
+            <ChevronUp className="h-4 w-4 shrink-0" />
+          ) : (
+            <ChevronDown className="h-4 w-4 shrink-0" />
+          )}
+        </button>
+
+        {showFilesDetail && (
+          <div
+            className="space-y-3 border-t px-4 py-3 text-xs"
+            style={{ borderColor: "var(--border-subtle)" }}
+          >
+            {coverage.balancesFiles.length > 0 && (
+              <div>
+                <div
+                  className="mb-1 font-medium"
+                  style={{ color: "var(--text-primary)" }}
+                >
+                  银行余额快照文件
+                </div>
+                <div className="space-y-1">
+                  {coverage.balancesFiles.map((bf) => (
+                    <div
+                      key={bf.fileName}
+                      className="flex flex-wrap items-center justify-between gap-2 font-mono-num text-[11px]"
+                      style={{ color: "var(--text-secondary)" }}
+                    >
+                      <span>{bf.fileName}</span>
+                      <span>{bf.rowCount} 行</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div>
+              <div
+                className="mb-1 font-medium"
+                style={{ color: "var(--text-primary)" }}
+              >
+                持仓快照文件
+              </div>
+              <div className="space-y-1">
+                {coverage.positionsFiles.map((pf) => (
+                  <div
+                    key={pf.fileName}
+                    className="flex flex-wrap items-center justify-between gap-2 font-mono-num text-[11px]"
+                    style={{ color: "var(--text-secondary)" }}
+                  >
+                    <span>{pf.fileName}</span>
+                    <span>
+                      {pf.asOfDate} · {pf.rowCount} 行{" "}
+                      {pf.isLatestForAccount ? "(当前生效)" : "(历史归档)"}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <div
+                className="mb-1 font-medium"
+                style={{ color: "var(--text-primary)" }}
+              >
+                券商交易流水文件
+              </div>
+              <div className="space-y-1">
+                {coverage.tradesFiles.map((tf) => (
+                  <div
+                    key={tf.fileName}
+                    className="flex flex-wrap items-center justify-between gap-2 font-mono-num text-[11px]"
+                    style={{ color: "var(--text-secondary)" }}
+                  >
+                    <span>{tf.fileName}</span>
+                    <span>
+                      去重后 {tf.loadedRowCount} / 原始 {tf.rawRowCount} 行
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
   );
 }
