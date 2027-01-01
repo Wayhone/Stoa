@@ -73,7 +73,20 @@
 - [x] **9. Phase 2.1：手机端「极简零上云」离线版（iCloud 单文件快照 + Cloudflare Pages 静态 PWA）**（部署指南见 `docs/CLOUDFLARE_PAGES.md`）
   - **Mac 端一键快照打包（`cd app && npm run snapshot`）**：新增 `app/scripts/build-snapshot.ts`，复用 `loadDashboardData`（支持 `-- --refresh-quotes` 打包前刷新收盘价）输出带 `snapshotSchemaVersion`（`stoa.snapshot.v1`）与 `generatedAt` 的 `exports/stoa_snapshot.json`；支持在 `.env.local` 配置 `STOA_ICLOUD_DIR` 自动同步复制至 Mac 的 iCloud Drive 目录，并已联动更新 `.agents/skills/stoa-ingest/SKILL.md`。
   - **Next.js 双模式与离线外壳缓存**：`app/next.config.ts` 在 `STOA_STATIC_EXPORT=1`（`npm run build:static`）下启用 `output: "export"`、`images: { unoptimized: true }` 并自动跳过依赖 `node:fs` 的本地动态 API 路由，0 报错产出不含任何个人数据的纯静态 `app/out/`；拆分无 `node:fs` 依赖的纯浏览器端 `exporter.ts` 与本地服务端 `exporter.server.ts`；升级 `app/public/sw.js` 支持首次访问自动缓存 App Shell 与 `/_next/static/*` 资源，飞行模式/断网亦可秒开。
-  - **IndexedDB 快照管理与无状态公开行情转发**：新增 `app/src/lib/snapshotStore.ts` 完成快照格式/版本校验与 IndexedDB 读写；静态态无快照时展示空状态导入引导页（兼容 iOS 文件选择器与桌面拖拽），「数据健康」抽屉顶部提供快照时间、**「更新快照」**与**「清除本机数据」**（二次确认彻底抹除 IndexedDB）；新增无状态 Cloudflare Pages Function（`app/functions/api/quotes.ts` 与根 `functions/api/quotes.ts`），仅转发去重公开 `ticker` 拉取收盘价并在断网时优雅回退至快照内置缓存价。
+  - **IndexedDB 快照管理与无状态公开行情转发**：新增 `app/src/lib/snapshotStore.ts` 完成快照格式/版本校验与 IndexedDB 读写；静态态无快照时展示空状态导入引导页（兼容 iOS 文件选择器与桌面拖拽），「数据健康」抽屉顶部提供快照时间、**「更新快照」**与**「清除本机数据」**（二次确认彻底抹除 IndexedDB）；新增无状态公开行情转发函数 `functions/api/quotes.ts`，仅转发去重公开 `ticker` 拉取收盘价并在断网时优雅回退至快照内置缓存价。
+- [x] **10. Phase 2.1.1：快照联动与工程/真机体验集中收口**
+  - 将 `.agents/skills/stoa-ingest/SKILL.md` 第 5 步（`npm run snapshot`）从 Optional 升级为 **Mandatory**，每次入库校验通过后自动刷新 `exports/stoa_snapshot.json`（及已配置的 `STOA_ICLOUD_DIR`）并汇报生成时间与体积。
+  - 修复真机空状态页与抽屉的安全区贴边问题：`app/src/app/layout.tsx` 补齐 `viewportFit: "cover"`，`app/src/app/globals.css` 将 `.safe-top` / `.safe-bottom` 纳入 `@layer utilities`，并在空状态容器与 `SlideOverDrawer` 中采用 `calc(env(safe-area-inset-*, 0px) + 基础间距)` 兼顾有/无刘海设备的舒适留白。
+  - 在 `app/package.json`（及 `app/package-lock.json`）的 `devDependencies` 中显式声明 `jiti`（`^2.7.0`），消除隐式传递依赖风险。
+  - 清理重复的 `app/functions/api/quotes.ts`，仅保留与 `docs/CLOUDFLARE_PAGES.md` 根目录配置一致的唯一权威 `functions/api/quotes.ts`（同时供 `app/worker.ts` 与 Cloudflare Pages 复用）。
+
+---
+
+## 真机试用待集中打磨记录（暂不改动代码，攒一批统一修）
+
+- [x] **空状态引导页（及安全区容器）上下顶底间距几乎为 0** *(已在 Step 10 修复)*：
+  - **现象**：手机/折叠屏真机打开静态空状态页时，顶部 `STOA / 自动外观` 栏与底部 `Local-first Deterministic Finance Workbench` 紧贴视口上下边缘，几乎无留白。
+  - **已定位根因**：`globals.css` 中的 `.safe-top` / `.safe-bottom`（`padding-top/bottom: env(safe-area-inset-*, 0px)`）属于未分层（unlayered）CSS，在 Tailwind v4 级联优先级中覆盖了 `@layer utilities` 里的 `py-5 sm:py-8`；且 `layout.tsx` 的 `viewport` 未声明 `viewportFit: "cover"` 时 `env(...)` 取值为 `0px`，导致上下内边距被归零。后续统一改为 `max(1.25rem, env(safe-area-inset-top))` 或叠加快捷安全区间距即可根治。
 
 ---
 

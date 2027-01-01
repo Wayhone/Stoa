@@ -550,7 +550,7 @@ function WorkbenchShell({
   if (!data) {
     return (
       <div
-        className="safe-top safe-bottom flex min-h-[100dvh] w-full flex-col justify-between px-4 py-5 sm:px-6 sm:py-8"
+        className="flex min-h-[100dvh] w-full flex-col justify-between px-4 pt-[calc(env(safe-area-inset-top,0px)+1.25rem)] pb-[calc(env(safe-area-inset-bottom,0px)+1.25rem)] sm:px-6 sm:pt-[calc(env(safe-area-inset-top,0px)+2rem)] sm:pb-[calc(env(safe-area-inset-bottom,0px)+2rem)]"
         style={{
           backgroundColor: "var(--bg-canvas)",
           color: "var(--text-primary)",

@@ -35,8 +35,8 @@ Stoa 采用 **「一套代码、双运行模式、零个人财务数据上云」
 | **Environment variables（可选）** | `NODE_VERSION` = `22` |
 
 > **附注**：
-> - 仓库已内置无状态公开行情转发函数（`functions/api/quotes.ts` → `app/functions/api/quotes.ts`）。Cloudflare Pages 构建时会自动识别并启用 `GET /api/quotes?tickers=...`，仅转发去重后的公开股票代码向 Yahoo Finance 查询最新收盘价，不绑定任何数据库（KV/D1），也不记录任何持仓数量或用户信息。
-> - 如果你倾向于把 Cloudflare Pages 的 **Root directory** 设为 `app`，则将 **Build command** 设为 `npm ci && npm run build:static`、**Build output directory** 设为 `out` 即可，无状态行情函数同样自动生效。
+> - 仓库根目录内置了**唯一一份**无状态公开行情转发函数 [`functions/api/quotes.ts`](../functions/api/quotes.ts)（同时供 Workers 入口 `app/worker.ts` 与传统 Cloudflare Pages Root directory `/` 直接复用）。线上仅启用 `GET /api/quotes?tickers=...` 转发去重后的公开股票代码向 Yahoo Finance 查询最新收盘价，不绑定任何数据库（KV/D1），也不记录任何持仓数量或用户信息。
+> - 使用传统 Cloudflare Pages 部署时请保持 **Root directory** 为默认的仓库根目录 `/`（**Build output directory** 填 `app/out`），以便自动识别根目录下的 `functions/api/quotes.ts`。
 
 ---
 

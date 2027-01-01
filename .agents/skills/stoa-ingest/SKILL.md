@@ -87,18 +87,19 @@ file renaming.
    Fix any reported errors before finishing—do not stop until `validate_data.py`
    passes with **0 errors**.
 
-### 5. Package Mobile Snapshot (Optional / Recommended)
-1. Once `validate_data.py` passes with **0 errors**, package a fresh single-file
-   mobile snapshot (`exports/stoa_snapshot.json`) so the offline PWA on iPhone/iPad
-   can import the latest ledger (and auto-copy to `STOA_ICLOUD_DIR` if configured
+### 5. Package Mobile Snapshot (Mandatory)
+1. Immediately after `validate_data.py` passes with **0 errors**, you **must**
+   automatically package a fresh single-file mobile snapshot (`exports/stoa_snapshot.json`)
+   so the offline PWA on iPhone/iPad stays in sync with the newly ingested statements
+   (this also auto-copies `stoa_snapshot.json` to `STOA_ICLOUD_DIR` when configured
    in `.env.local`):
    ```bash
    cd app && npm run snapshot
    ```
-   *(Pass `npm run snapshot -- --refresh-quotes` if the user also wants fresh market
-   closing prices bundled into the snapshot.)*
-2. Report whether `exports/stoa_snapshot.json` (and any configured iCloud Drive copy)
-   was updated, or remind the user they can run `cd app && npm run snapshot` anytime.
+   *(Pass `npm run snapshot -- --refresh-quotes` when the user also wants fresh market
+   closing prices fetched before packaging.)*
+2. Verify the command exits with `0` and capture the printed `generatedAt` timestamp,
+   snapshot size, and iCloud Drive sync target path (if `STOA_ICLOUD_DIR` is configured).
 
 ### 6. Report Summary
 Output a concise table covering:
@@ -106,4 +107,4 @@ Output a concise table covering:
 - Reconciliation check result (matched PDF summary vs any discrepancy)
 - Count & net total of any new `needs_review` rows
 - Any remaining `MISSING` statement months
-- Mobile snapshot status (`exports/stoa_snapshot.json` & iCloud sync if configured)
+- Mobile snapshot `generatedAt` timestamp, file size (`exports/stoa_snapshot.json`), and iCloud Drive sync status

@@ -1,4 +1,4 @@
-import { onRequestGet as handleQuotesGet } from "./functions/api/quotes";
+import { onRequestGet as handleQuotesGet } from "../functions/api/quotes";
 
 const worker = {
   async fetch(request: Request): Promise<Response> {

@@ -81,7 +81,7 @@ export function SlideOverDrawer({
       >
         {/* Header */}
         <div
-          className="safe-top flex shrink-0 items-start justify-between gap-3 border-b px-4 py-3.5 sm:px-6 sm:py-4"
+          className="flex shrink-0 items-start justify-between gap-3 border-b px-4 pt-[calc(env(safe-area-inset-top,0px)+0.875rem)] pb-3.5 sm:px-6 sm:pt-[calc(env(safe-area-inset-top,0px)+1rem)] sm:pb-4"
           style={{
             borderColor: "var(--border-default)",
             backgroundColor: "var(--bg-elevated)",
@@ -124,14 +124,14 @@ export function SlideOverDrawer({
         </div>
 
         {/* Scrollable Body */}
-        <div className="safe-bottom min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-4 py-4 sm:px-6 sm:py-5">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-4 pt-4 pb-[calc(env(safe-area-inset-bottom,0px)+1rem)] sm:px-6 sm:pt-5 sm:pb-[calc(env(safe-area-inset-bottom,0px)+1.25rem)]">
           {children}
         </div>
 
         {/* Optional Sticky Footer */}
         {footer && (
           <div
-            className="safe-bottom shrink-0 border-t px-4 py-3 sm:px-6"
+            className="shrink-0 border-t px-4 pt-3 pb-[calc(env(safe-area-inset-bottom,0px)+0.75rem)] sm:px-6"
             style={{
               borderColor: "var(--border-default)",
               backgroundColor: "var(--bg-elevated)",
