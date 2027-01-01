@@ -6,8 +6,11 @@
     "dev": "next dev",
     "dev:lan": "next dev -H 0.0.0.0",
     "build": "next build",
+    "build:static": "STOA_STATIC_EXPORT=1 next build",
     "start": "next start",
     "start:lan": "next start -H 0.0.0.0",
+    "snapshot": "jiti scripts/build-snapshot.ts",
+    "snapshot:refresh": "jiti scripts/build-snapshot.ts --refresh-quotes",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

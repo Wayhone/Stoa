@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { loadDashboardData } from "@/lib/loader";
-import { generateAndOptionallySaveExport } from "@/lib/exporter";
+import { generateAndOptionallySaveExport } from "@/lib/exporter.server";
 
 export const dynamic = "force-dynamic";
 

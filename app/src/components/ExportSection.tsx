@@ -13,6 +13,7 @@ import {
 import { SegmentedTabs } from "./ui/WorkbenchPrimitives";
 
 interface ExportSectionProps {
+  allowSaveToDisk?: boolean;
   saveToDisk: boolean;
   onToggleSaveToDisk: (val: boolean) => void;
   isExporting: boolean;
@@ -29,6 +30,7 @@ interface ExportSectionProps {
 }
 
 export function ExportSection({
+  allowSaveToDisk = true,
   saveToDisk,
   onToggleSaveToDisk,
   isExporting,
@@ -116,21 +118,23 @@ export function ExportSection({
           />
         </div>
 
-        <label
-          className="flex cursor-pointer items-center gap-2.5 border-t pt-3 text-xs select-none"
-          style={{
-            borderColor: "var(--border-subtle)",
-            color: "var(--text-secondary)",
-          }}
-        >
-          <input
-            type="checkbox"
-            checked={saveToDisk}
-            onChange={(e) => onToggleSaveToDisk(e.target.checked)}
-            className="h-3.5 w-3.5 rounded"
-          />
-          <span>下载时同步在本地归档备份（自动受隐私忽略保护）</span>
-        </label>
+        {allowSaveToDisk && (
+          <label
+            className="flex cursor-pointer items-center gap-2.5 border-t pt-3 text-xs select-none"
+            style={{
+              borderColor: "var(--border-subtle)",
+              color: "var(--text-secondary)",
+            }}
+          >
+            <input
+              type="checkbox"
+              checked={saveToDisk}
+              onChange={(e) => onToggleSaveToDisk(e.target.checked)}
+              className="h-3.5 w-3.5 rounded"
+            />
+            <span>下载时同步在本地归档备份（自动受隐私忽略保护）</span>
+          </label>
+        )}
 
         {/* Primary Action Buttons */}
         <div className="grid grid-cols-1 gap-2 pt-1 sm:grid-cols-3">

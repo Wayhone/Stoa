@@ -7,6 +7,7 @@ export const metadata: Metadata = {
   description:
     "Local-first deterministic personal finance and investment workbench.",
   applicationName: "Stoa",
+  manifest: "/manifest.webmanifest",
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",

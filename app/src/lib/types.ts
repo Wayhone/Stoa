@@ -314,6 +314,14 @@ export interface DashboardPayload {
   insights: InsightNote[];
 }
 
+export const STOA_SNAPSHOT_SCHEMA_VERSION = "stoa.snapshot.v1" as const;
+
+export interface StoaSnapshotFile {
+  snapshotSchemaVersion: string;
+  generatedAt: string;
+  payload: DashboardPayload;
+}
+
 export type BaselineMode = "all" | "exclude_outlier" | "only_outlier";
 export type LedgerTierFilter =
   | "all"

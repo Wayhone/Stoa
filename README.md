@@ -23,6 +23,10 @@
 5. **数据健康矩阵与一键脱敏复盘导出（Data Health & Export Drawers）**
    - 自动扫描本地 `data/` 与 `raw/` 生成账户 × 账单月覆盖矩阵及安全垫/持仓快照核对面板。
    - 统一导出抽屉支持 Markdown / JSON 切换、在线脱敏预览、一键复制与下载归档，默认剔除原始商户流水与个人转账对手姓名。
+6. **手机端「极简零上云」离线版（iCloud 单文件快照 + Cloudflare Pages 静态 PWA）**
+   - 一套代码支持双运行模式：Mac 本地 `npm run dev` 直读硬盘；`npm run build:static` 产出**无任何个人财务数据的纯静态空壳 PWA**（`app/out/`）。
+   - Mac 端运行 `cd app && npm run snapshot` 一键打包 `exports/stoa_snapshot.json`（支持在 `.env.local` 配置 `STOA_ICLOUD_DIR` 自动同步至 iCloud Drive）；iPhone 端导入快照写入本机 **IndexedDB** 后，全月飞行模式/断网亦可秒开查看并纯前端导出脱敏 MD/JSON。
+   - 详见 [docs/CLOUDFLARE_PAGES.md](docs/CLOUDFLARE_PAGES.md)。
 
 ---
 
@@ -61,12 +65,14 @@ npm run dev
 
 浏览器打开 <http://localhost:3000> 即可访问。
 
-生产构建与类型检查：
+生产构建、静态导出与单文件快照打包：
 
 ```bash
 cd app
 npm run typecheck
-npm run build
+npm run build          # 本地动态模式构建
+npm run build:static   # Cloudflare Pages 纯静态离线 PWA 导出 (产出 app/out/)
+npm run snapshot       # 打包 exports/stoa_snapshot.json (支持 -- --refresh-quotes)
 ```
 
 ### 2. 日常账单入库流程

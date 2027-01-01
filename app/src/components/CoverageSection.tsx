@@ -8,8 +8,13 @@ import {
   ChevronUp,
   Clock,
   FolderClock,
+  HardDrive,
   MinusCircle,
+  Trash2,
+  Upload,
 } from "lucide-react";
+import { formatTimestampShort } from "@/lib/format";
+import { SnapshotMetadata } from "@/lib/snapshotStore";
 import {
   CoverageCell,
   CoverageMatrixData,
@@ -19,6 +24,10 @@ import { useWorkbench } from "./WorkbenchContext";
 
 interface CoverageSectionProps {
   coverage: CoverageMatrixData;
+  snapshotMeta?: SnapshotMetadata | null;
+  onUpdateSnapshotClick?: () => void;
+  onClearSnapshot?: () => void;
+  isSnapshotBusy?: boolean;
 }
 
 function formatShortMonthDay(isoDate?: string): string | null {
@@ -166,14 +175,159 @@ function renderCoverageCell(cell: CoverageCell | undefined) {
   );
 }
 
-export function CoverageSection({ coverage }: CoverageSectionProps) {
+function formatSnapshotSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return "";
+  if (bytes < 1024) return `${bytes} B`;
+  const kb = bytes / 1024;
+  if (kb < 1024) return `${kb.toFixed(1)} KB`;
+  return `${(kb / 1024).toFixed(2)} MB`;
+}
+
+export function CoverageSection({
+  coverage,
+  snapshotMeta,
+  onUpdateSnapshotClick,
+  onClearSnapshot,
+  isSnapshotBusy = false,
+}: CoverageSectionProps) {
   const { money } = useWorkbench();
   const [showFilesDetail, setShowFilesDetail] = useState(false);
+  const [confirmingClear, setConfirmingClear] = useState(false);
 
   const latestBalances = Object.values(coverage.latestBalanceByAccount);
 
   return (
     <div className="space-y-5">
+      {/* Static Mode Only: Local IndexedDB Snapshot Management Panel */}
+      {snapshotMeta && (
+        <div
+          className="rounded-xl border p-4"
+          style={{
+            backgroundColor: "var(--bg-elevated)",
+            borderColor: "var(--border-default)",
+          }}
+        >
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold"
+                  style={{ color: "var(--text-primary)" }}
+                >
+                  <HardDrive className="h-3.5 w-3.5 shrink-0" />
+                  <span>本机离线快照（IndexedDB）</span>
+                </span>
+                <span
+                  className="rounded-full border px-2 py-0.5 text-[10px] font-medium"
+                  style={{
+                    backgroundColor: "var(--positive-bg)",
+                    borderColor: "var(--positive-border)",
+                    color: "var(--positive-text)",
+                  }}
+                >
+                  零数据上云
+                </span>
+              </div>
+              <div
+                className="text-xs leading-relaxed"
+                style={{ color: "var(--text-secondary)" }}
+              >
+                快照生成时间：
+                <span
+                  className="font-mono-num font-medium"
+                  style={{ color: "var(--text-primary)" }}
+                >
+                  {formatTimestampShort(snapshotMeta.generatedAt)}
+                </span>
+                <span
+                  className="ml-2 text-[11px]"
+                  style={{ color: "var(--text-muted)" }}
+                >
+                  （导入于 {formatTimestampShort(snapshotMeta.importedAt)}
+                  {snapshotMeta.byteSize > 0
+                    ? ` · ${formatSnapshotSize(snapshotMeta.byteSize)}`
+                    : ""}
+                  ）
+                </span>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {onUpdateSnapshotClick && (
+                <button
+                  type="button"
+                  disabled={isSnapshotBusy}
+                  onClick={() => {
+                    setConfirmingClear(false);
+                    onUpdateSnapshotClick();
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium transition-opacity hover:opacity-90 disabled:opacity-50"
+                  style={{
+                    backgroundColor: "var(--accent-primary)",
+                    color: "var(--accent-contrast)",
+                  }}
+                >
+                  <Upload className="h-3.5 w-3.5 shrink-0" />
+                  <span>更新快照</span>
+                </button>
+              )}
+
+              {onClearSnapshot && !confirmingClear && (
+                <button
+                  type="button"
+                  disabled={isSnapshotBusy}
+                  onClick={() => setConfirmingClear(true)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium transition-colors disabled:opacity-50"
+                  style={{
+                    backgroundColor: "var(--bg-surface)",
+                    borderColor: "var(--border-default)",
+                    color: "var(--negative-text)",
+                  }}
+                >
+                  <Trash2 className="h-3.5 w-3.5 shrink-0" />
+                  <span>清除本机数据</span>
+                </button>
+              )}
+
+              {onClearSnapshot && confirmingClear && (
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={isSnapshotBusy}
+                    onClick={() => {
+                      setConfirmingClear(false);
+                      onClearSnapshot();
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg border px-3 py-2 text-xs font-semibold transition-opacity hover:opacity-90 disabled:opacity-50"
+                    style={{
+                      backgroundColor: "var(--negative-bg)",
+                      borderColor: "var(--negative-border)",
+                      color: "var(--negative-text)",
+                    }}
+                  >
+                    <Trash2 className="h-3.5 w-3.5 shrink-0" />
+                    <span>确认抹除</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isSnapshotBusy}
+                    onClick={() => setConfirmingClear(false)}
+                    className="inline-flex items-center rounded-lg border px-2.5 py-2 text-xs font-medium"
+                    style={{
+                      backgroundColor: "var(--bg-surface)",
+                      borderColor: "var(--border-default)",
+                      color: "var(--text-secondary)",
+                    }}
+                  >
+                    取消
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Summary Counters */}
       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
         <div

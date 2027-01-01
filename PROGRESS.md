@@ -1,8 +1,8 @@
 # Stoa 项目进度与需求备忘录
 
 ## 核心定位
-- **形态**：本地优先（Local-first）桌面 Web App，纯本地存储与确定性计算，不内置 LLM。
-- **数据流**：制定标准 Schema + 转换 Prompt -> 外部 LLM 将原始银行/券商账单转为标准 CSV -> 导入 Stoa 可视化复盘 -> 一键导出结构化 MD / JSON 摘要给外部 AI 深度分析。
+- **形态**：本地优先（Local-first）+ 彻底解耦（确定性账本 vs 外部 AI/Agent），不内置 LLM。
+- **数据流**：外部 Agent（`stoa-ingest`）按标准 Schema 将原始账单转为本地 CSV → Mac 本地工作台直读 `data/`；移动端通过 **iCloud 单文件快照（`stoa_snapshot.json`）+ 静态 PWA（手机本地 IndexedDB 离线存储）** 实现零上云、脱离 Mac 随时查看 → 一键导出/复制场景化复盘包给外部 AI（Gemini / Claude / GPT）深度分析。
 
 ---
 
@@ -70,11 +70,10 @@
   - **根治 iOS / 折叠屏内屏竖屏触控热区纵向错位**：移除 `globals.css` 与 `StoaDashboard` 外层固定视口假滚动锁定，改为原生文档流滚动（移动顶栏 `sticky top-0`、底栏 `fixed bottom-0`、侧栏 `sticky top-0 h-[100dvh]`、`SlideOverDrawer` 通过 `document.body` Portal 定位），并在 `< 1024px` 下确保表单控件字号 `≥ 16px` 防止 iOS 隐式缩放。
   - **修复 `HelpTip` 气泡横向溢出屏幕**：改为 `document.body` Portal + `fixed` 定位，动态根据按钮位置将气泡严格钳制在视口左右 `12px` 安全边距内并在底部空间不足时自动向上翻转。
   - **校准概览储蓄率与趋势图默认口径**：「近 N 月储蓄率」主数字改为真实全口径储蓄率（含偶发消费），日常基线作为副注对比；概览月度趋势图默认视角改为「全部消费」（安全垫可覆盖月数与月均日常支出保持日常基线口径）。
-- [ ] **8. Phase 1.4 移动端体验与口径热修 & Git 提交**
-  - **根治 iOS/折叠屏触控热区纵向错位**：移除 `html, body { height: 100%; overflow: hidden }` 与外层 `fixed inset-0 h-[100dvh]` 假滚动，改为原生文档流滚动 + `sticky` 导航，且触屏端 `input`/`select` 字号 `≥ 16px` 防 iOS 隐式缩放偏移。
-  - **修复 `HelpTip`（`?` 气泡）竖屏左侧溢出**：改为 Portal + `fixed` 视口边界自动钳制（clamp），确保外屏/内屏/桌面任意位置均不裁切溢出。
-  - **校准「概览」储蓄率主口径**：KPI 卡「近 N 月储蓄率」主数字改为真实全口径（`rateAll`，含偶发大额），「不含偶发基线」作为副注对比；概览月度收支图默认口径同步切为「全部消费」（与现金流页一致；安全垫覆盖月数维持日常基线口径）。
-  - 核查 `git status` 无隐私数据后提交本轮改动。
+- [x] **9. Phase 2.1：手机端「极简零上云」离线版（iCloud 单文件快照 + Cloudflare Pages 静态 PWA）**（部署指南见 `docs/CLOUDFLARE_PAGES.md`）
+  - **Mac 端一键快照打包（`cd app && npm run snapshot`）**：新增 `app/scripts/build-snapshot.ts`，复用 `loadDashboardData`（支持 `-- --refresh-quotes` 打包前刷新收盘价）输出带 `snapshotSchemaVersion`（`stoa.snapshot.v1`）与 `generatedAt` 的 `exports/stoa_snapshot.json`；支持在 `.env.local` 配置 `STOA_ICLOUD_DIR` 自动同步复制至 Mac 的 iCloud Drive 目录，并已联动更新 `.agents/skills/stoa-ingest/SKILL.md`。
+  - **Next.js 双模式与离线外壳缓存**：`app/next.config.ts` 在 `STOA_STATIC_EXPORT=1`（`npm run build:static`）下启用 `output: "export"`、`images: { unoptimized: true }` 并自动跳过依赖 `node:fs` 的本地动态 API 路由，0 报错产出不含任何个人数据的纯静态 `app/out/`；拆分无 `node:fs` 依赖的纯浏览器端 `exporter.ts` 与本地服务端 `exporter.server.ts`；升级 `app/public/sw.js` 支持首次访问自动缓存 App Shell 与 `/_next/static/*` 资源，飞行模式/断网亦可秒开。
+  - **IndexedDB 快照管理与无状态公开行情转发**：新增 `app/src/lib/snapshotStore.ts` 完成快照格式/版本校验与 IndexedDB 读写；静态态无快照时展示空状态导入引导页（兼容 iOS 文件选择器与桌面拖拽），「数据健康」抽屉顶部提供快照时间、**「更新快照」**与**「清除本机数据」**（二次确认彻底抹除 IndexedDB）；新增无状态 Cloudflare Pages Function（`app/functions/api/quotes.ts` 与根 `functions/api/quotes.ts`），仅转发去重公开 `ticker` 拉取收盘价并在断网时优雅回退至快照内置缓存价。
 
 ---
 
@@ -102,5 +101,5 @@
 - [ ] `notes/insights` 策略纪律锚点联动（如目标止盈价提醒、定投不断档检查）
 
 ### 移动端与部署演进（远期）
-- [ ] 手机端自适应网页（Responsive + PWA 添加到主屏幕，配合局域网/Tailscale 访问本地 Mac 服务）
-- [ ] 脱离 Mac 随时访问的云端/iCloud 同步方案（架构级升级，桌面端完全稳定后再评估）
+- [x] 手机端自适应网页（Responsive + PWA 添加到主屏幕 + 三档响应式布局，已在 Phase 1.2–1.4 落地）
+- [ ] 未来若上架 App Store：原生 iOS App（SwiftUI + 本地 SQLite + Apple CloudKit 私有同步）+ 可选无状态云端 PDF 解析代理（Pro 订阅覆盖 API 成本）

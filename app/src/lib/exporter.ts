@@ -1,12 +1,9 @@
-import fs from "node:fs";
-import path from "node:path";
 import {
   computeCashflowAnalytics,
   computeLiquidAssetsAnalytics,
   computePortfolioAnalytics,
 } from "./analytics";
 import { fromCents, round2, toCents } from "./csv";
-import { getRepoPaths } from "./paths";
 import {
   CashflowRow,
   CATEGORY_LABELS,
@@ -777,16 +774,20 @@ export function formatExportTimestamp(date = new Date()): string {
   )}_${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`;
 }
 
-export function generateAndOptionallySaveExport(
-  payload: DashboardPayload,
-  options: { format: "md" | "json"; saveToDisk?: boolean }
-): {
+export interface ExportArtifact {
   fileName: string;
   mimeType: string;
   content: string;
-  savedRelativePath: string | null;
-} {
-  const ts = formatExportTimestamp();
+}
+
+/**
+ * Pure browser-compatible export generator (zero node:fs dependency).
+ */
+export function generateExportArtifact(
+  payload: DashboardPayload,
+  options: { format: "md" | "json"; now?: Date }
+): ExportArtifact {
+  const ts = formatExportTimestamp(options.now);
   const ext = options.format === "json" ? "json" : "md";
   const fileName = `stoa_review__${ts}.${ext}`;
   const mimeType =
@@ -799,19 +800,25 @@ export function generateAndOptionallySaveExport(
       ? JSON.stringify(buildStructuredExportJson(payload), null, 2) + "\n"
       : buildStructuredExportMarkdown(payload);
 
-  let savedRelativePath: string | null = null;
-  if (options.saveToDisk) {
-    const { exportsDir } = getRepoPaths();
-    fs.mkdirSync(exportsDir, { recursive: true });
-    const fullPath = path.join(exportsDir, fileName);
-    fs.writeFileSync(fullPath, content, "utf-8");
-    savedRelativePath = `exports/${fileName}`;
-  }
-
   return {
     fileName,
     mimeType,
     content,
-    savedRelativePath,
   };
+}
+
+/**
+ * Triggers a local file download in desktop or mobile (iOS Safari / PWA) browsers.
+ */
+export function triggerBrowserDownload(artifact: ExportArtifact): void {
+  if (typeof window === "undefined" || typeof document === "undefined") return;
+  const blob = new Blob([artifact.content], { type: artifact.mimeType });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = artifact.fileName;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
